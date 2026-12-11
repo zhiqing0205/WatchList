@@ -7,9 +7,9 @@ import { getSystemLogs } from "@/app/admin/_actions/media";
 import { formatDateTimeCST } from "@/lib/utils";
 
 const levelConfig: Record<string, { color: string; border: string }> = {
-  info: { color: "bg-blue-500", border: "" },
-  warn: { color: "bg-yellow-500", border: "border-l-2 border-l-yellow-500" },
-  error: { color: "bg-red-500", border: "border-l-2 border-l-red-500" },
+  info: { color: "bg-[#C6FF3D]", border: "" },
+  warn: { color: "bg-[#FFB547]", border: "border-l-2 border-l-[#FFB547]" },
+  error: { color: "bg-[#F27D62]", border: "border-l-2 border-l-[#F27D62]" },
 };
 
 const actionConfig: Record<string, { label: string; icon: typeof Plus }> = {
@@ -23,6 +23,8 @@ const actionConfig: Record<string, { label: string; icon: typeof Plus }> = {
   metadata_refetched: { label: "更新元数据", icon: RefreshCw },
   cron_metadata_refresh: { label: "定时更新", icon: Timer },
   manual_metadata_refresh: { label: "手动更新", icon: RefreshCw },
+  douban_rating_changed: { label: "豆瓣评分变动", icon: RefreshCw },
+  douban_cron_sync: { label: "豆瓣轮询", icon: Timer },
 };
 
 function LogDetail({ action, detail }: { action: string; detail: Record<string, unknown> }) {

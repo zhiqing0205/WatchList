@@ -116,7 +116,7 @@ export function MediaCard({
       {/* Full-color poster artwork */}
       <div className="relative aspect-[2/3] overflow-hidden bg-[#1B2230]">
         <Image
-          src={getImageUrl(item.posterPath)}
+          src={getImageUrl(item.posterPath, "w342")}
           alt={item.title}
           fill
           className="object-cover transition-transform duration-200 group-hover:scale-[1.03]"

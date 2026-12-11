@@ -6,17 +6,24 @@ import { buildMonotonePath, buildAreaPath } from "@/lib/svg-chart";
 
 interface RatingPoint {
   voteAverage: number;
+  source?: string | null;
   recordedAt: string | null;
 }
 
 function formatDate(dateStr: string | null) {
   if (!dateStr) return "";
-  const d = new Date(dateStr + "Z");
+  const iso = dateStr.includes("T") ? dateStr : dateStr + "Z";
+  const d = new Date(iso);
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-function round1(n: number) {
-  return Math.round(n * 10) / 10;
+function formatScore(val: number, source: "tmdb" | "douban") {
+  if (source === "douban") return val.toFixed(1);
+  return val.toFixed(2);
+}
+
+function round2(n: number) {
+  return Math.round(n * 100) / 100;
 }
 
 export function RatingTrendChart({
@@ -32,6 +39,24 @@ export function RatingTrendChart({
   const [width, setWidth] = useState(320);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  const tmdbPoints = data.filter((d) => (d.source || "tmdb") === "tmdb");
+  const doubanPoints = data.filter((d) => d.source === "douban");
+  const hasBoth = tmdbPoints.length > 0 && doubanPoints.length > 0;
+
+  const [selectedSource, setSelectedSource] = useState<"tmdb" | "douban">(
+    tmdbPoints.length > 0 ? "tmdb" : doubanPoints.length > 0 ? "douban" : "tmdb"
+  );
+  const activeSource: "tmdb" | "douban" =
+    selectedSource === "douban" && doubanPoints.length > 0
+      ? "douban"
+      : tmdbPoints.length > 0
+        ? "tmdb"
+        : doubanPoints.length > 0
+          ? "douban"
+          : "tmdb";
+  const activeData = activeSource === "douban" ? doubanPoints : tmdbPoints;
+  const strokeColor = activeSource === "douban" ? "#4ADE80" : "#F2C14E";
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -44,17 +69,17 @@ export function RatingTrendChart({
     return () => ro.disconnect();
   }, []);
 
-  if (data.length === 0) {
+  if (activeData.length === 0) {
     return (
       <div className={className}>
         <div className="flex items-center gap-3 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/70 px-3.5 py-2.5">
           <Star className="h-4 w-4 shrink-0 fill-[#F2C14E] text-[#F2C14E]" />
           <div className="text-xs">
             <span className="font-mono text-sm font-semibold text-[#F2C14E] num">
-              {currentRating != null ? currentRating.toFixed(1) : "-"}
+              {currentRating != null ? currentRating.toFixed(2) : "-"}
             </span>
             <span className="ml-2 text-[#9AA5B6]">
-              暂无历史曲线，将在定时刷新后自动记录变化
+              暂无历史曲线，仅当评分变化 ≥ 0.05 时记录
             </span>
           </div>
         </div>
@@ -62,17 +87,44 @@ export function RatingTrendChart({
     );
   }
 
-  if (data.length === 1) {
+  if (activeData.length === 1) {
     return (
       <div className={className}>
+        {hasBoth && (
+          <div className="mb-2 flex items-center gap-1.5">
+            {(["tmdb", "douban"] as const).map((src) => (
+              <button
+                key={src}
+                type="button"
+                onClick={() => {
+                  setSelectedSource(src);
+                  setHoverIdx(null);
+                }}
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] ${
+                  activeSource === src
+                    ? "bg-[#F2C14E] font-semibold text-[#0B0D12]"
+                    : "border border-[#2B3444] bg-[#1B2230] text-[#9AA5B6]"
+                }`}
+              >
+                {src === "douban" ? "豆瓣" : "TMDB"}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-3 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/70 px-3.5 py-2.5">
-          <Star className="h-4 w-4 shrink-0 fill-[#F2C14E] text-[#F2C14E]" />
+          <Star
+            className="h-4 w-4 shrink-0"
+            style={{ fill: strokeColor, color: strokeColor }}
+          />
           <div className="text-xs">
-            <span className="font-mono text-sm font-semibold text-[#F2C14E] num">
-              {data[0].voteAverage.toFixed(1)}
+            <span
+              className="font-mono text-sm font-semibold num"
+              style={{ color: strokeColor }}
+            >
+              {formatScore(activeData[0].voteAverage, activeSource)}
             </span>
             <span className="ml-2 text-[#9AA5B6]">
-              首次采集于 {formatDate(data[0].recordedAt)}，后续刷新将绘制波动曲线
+              首次采集于 {formatDate(activeData[0].recordedAt)}，变化 ≥ 0.05 时追加记录
             </span>
           </div>
         </div>
@@ -80,22 +132,22 @@ export function RatingTrendChart({
     );
   }
 
-  const chartData = data.map((d) => ({
+  const chartData = activeData.map((d) => ({
     date: formatDate(d.recordedAt),
-    score: round1(d.voteAverage),
+    score: d.voteAverage,
   }));
 
   const scores = chartData.map((d) => d.score);
   const minScore = Math.min(...scores);
   const maxScore = Math.max(...scores);
-  const avg = round1(scores.reduce((a, b) => a + b, 0) / scores.length);
+  const avg = round2(scores.reduce((a, b) => a + b, 0) / scores.length);
 
-  const yMin = round1(Math.max(0, Math.floor(minScore * 10) / 10 - 0.3));
-  const yMax = round1(Math.min(10, Math.ceil(maxScore * 10) / 10 + 0.3));
-  const ySpan = Math.max(yMax - yMin, 0.5);
+  const yMin = round2(Math.max(0, Math.floor(minScore * 10) / 10 - 0.25));
+  const yMax = round2(Math.min(10, Math.ceil(maxScore * 10) / 10 + 0.25));
+  const ySpan = Math.max(yMax - yMin, 0.4);
 
   const height = 148;
-  const padLeft = 32;
+  const padLeft = 36;
   const padRight = 10;
   const padTop = 18;
   const padBottom = 24;
@@ -118,6 +170,7 @@ export function RatingTrendChart({
   const minIdx = scores.indexOf(minScore);
   const maxIdx = scores.lastIndexOf(maxScore);
   const activePoint = hoverIdx !== null ? points[hoverIdx] : null;
+  const gradId = `trend-grad-${activeSource}`;
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -136,18 +189,41 @@ export function RatingTrendChart({
 
   return (
     <div ref={containerRef} className={className}>
-      {/* Summary pills */}
-      <div className="mb-2.5 flex flex-wrap items-center gap-2 font-mono text-[11px] num">
-        <span className="rounded-full border border-[#2B3444] bg-[#1B2230] px-2 py-0.5 text-[#9AA5B6]">
-          均值 <span className="text-[#F5F2E9]">{avg.toFixed(1)}</span>
-        </span>
-        <span className="rounded-full border border-[#4ADE80]/30 bg-[#4ADE80]/10 px-2 py-0.5 text-[#4ADE80]">
-          最高 {maxScore.toFixed(1)}
-        </span>
-        {minScore !== maxScore && (
-          <span className="rounded-full border border-[#F27D62]/30 bg-[#F27D62]/10 px-2 py-0.5 text-[#F27D62]">
-            最低 {minScore.toFixed(1)}
+      {/* Source toggle + Summary pills */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] num">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="rounded-full border border-[#2B3444] bg-[#1B2230] px-2 py-0.5 text-[#9AA5B6]">
+            均值 <span className="text-[#F5F2E9]">{formatScore(avg, activeSource)}</span>
           </span>
+          <span className="rounded-full border border-[#4ADE80]/30 bg-[#4ADE80]/10 px-2 py-0.5 text-[#4ADE80]">
+            最高 {formatScore(maxScore, activeSource)}
+          </span>
+          {minScore !== maxScore && (
+            <span className="rounded-full border border-[#F27D62]/30 bg-[#F27D62]/10 px-2 py-0.5 text-[#F27D62]">
+              最低 {formatScore(minScore, activeSource)}
+            </span>
+          )}
+        </div>
+        {hasBoth && (
+          <div className="inline-flex rounded-full border border-[#2B3444] bg-[#1B2230] p-0.5">
+            {(["tmdb", "douban"] as const).map((src) => (
+              <button
+                key={src}
+                type="button"
+                onClick={() => {
+                  setSelectedSource(src);
+                  setHoverIdx(null);
+                }}
+                className={`rounded-full px-2 py-0.5 text-[10px] transition-colors ${
+                  activeSource === src
+                    ? "bg-[#F2C14E] font-semibold text-[#0B0D12]"
+                    : "text-[#9AA5B6] hover:text-[#F5F2E9]"
+                }`}
+              >
+                {src === "douban" ? "豆瓣" : "TMDB"}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
@@ -160,14 +236,13 @@ export function RatingTrendChart({
           onPointerLeave={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id="danmaku-rating-area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#F2C14E" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="#F2C14E" stopOpacity="0.0" />
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.30" />
+              <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
-          {/* Y ticks & dashed gridlines */}
-          {[yMin, round1((yMin + yMax) / 2), yMax].map((tick, idx) => {
+          {[yMin, round2((yMin + yMax) / 2), yMax].map((tick, idx) => {
             const y = padTop + (1 - (tick - yMin) / ySpan) * innerH;
             return (
               <g key={idx}>
@@ -188,13 +263,12 @@ export function RatingTrendChart({
                   fill="#9AA5B6"
                   className="font-mono"
                 >
-                  {tick.toFixed(1)}
+                  {tick.toFixed(2)}
                 </text>
               </g>
             );
           })}
 
-          {/* Average reference line */}
           <line
             x1={padLeft}
             y1={avgY}
@@ -206,18 +280,16 @@ export function RatingTrendChart({
             strokeWidth={1}
           />
 
-          {/* Area fill & glowing monotone curve */}
-          <path d={areaPath} fill="url(#danmaku-rating-area)" />
+          <path d={areaPath} fill={`url(#${gradId})`} />
           <path
             d={linePath}
             fill="none"
-            stroke="#F2C14E"
+            stroke={strokeColor}
             strokeWidth={2}
             strokeLinecap="round"
-            style={{ filter: "drop-shadow(0 0 6px rgba(242, 193, 78, 0.35))" }}
+            style={{ filter: `drop-shadow(0 0 6px ${strokeColor}55)` }}
           />
 
-          {/* Min & Max markers */}
           {points.map((p, idx) => {
             const isMax = idx === maxIdx && minScore !== maxScore;
             const isMin = idx === minIdx && minScore !== maxScore;
@@ -228,7 +300,7 @@ export function RatingTrendChart({
                   cx={p.x}
                   cy={p.y}
                   r={hoverIdx === idx ? 4 : 2}
-                  fill="#F2C14E"
+                  fill={strokeColor}
                 />
               );
             }
@@ -248,7 +320,6 @@ export function RatingTrendChart({
             );
           })}
 
-          {/* X start / end labels */}
           <text
             x={padLeft}
             y={height - 4}
@@ -270,7 +341,6 @@ export function RatingTrendChart({
             {chartData[chartData.length - 1].date}
           </text>
 
-          {/* Crosshair on hover */}
           {activePoint && (
             <g>
               <line
@@ -286,16 +356,14 @@ export function RatingTrendChart({
                 cx={activePoint.x}
                 cy={activePoint.y}
                 r={5}
-                fill="#F2C14E"
+                fill={strokeColor}
                 stroke="#0B0D12"
                 strokeWidth={2}
-                style={{ filter: "drop-shadow(0 0 8px rgba(242, 193, 78, 0.7))" }}
               />
             </g>
           )}
         </svg>
 
-        {/* Floating Tooltip */}
         {activePoint && (
           <div
             className="pointer-events-none absolute top-1 z-10 rounded-[10px] border border-[#2B3444] bg-[#1B2230] px-2.5 py-1.5 font-mono text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
@@ -305,8 +373,11 @@ export function RatingTrendChart({
             }}
           >
             <div className="text-[#9AA5B6]">{activePoint.date}</div>
-            <div className="font-semibold text-[#F2C14E] num">
-              TMDB {activePoint.score.toFixed(1)}
+            <div className="font-semibold num" style={{ color: strokeColor }}>
+              {activeSource === "douban" ? "豆瓣" : "TMDB"}{" "}
+              {activeSource === "douban"
+                ? activePoint.score.toFixed(1)
+                : activePoint.score.toFixed(3)}
             </div>
           </div>
         )}

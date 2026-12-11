@@ -11,9 +11,9 @@ export default function PublicLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B0D12] text-[#F5F2E9]">
+    <div className="relative flex min-h-screen flex-col text-[#F5F2E9]">
       <AnimatedBackground />
-      <header className="sticky top-0 z-50 border-b border-[#2B3444] bg-[#0B0D12]/88 backdrop-blur-md">
+      <header className="sticky top-0 z-50 border-b border-[#2B3444]/80 bg-[#0D111A]/80 backdrop-blur-md">
         <div className="mx-auto flex h-[64px] max-w-[1500px] items-center justify-between gap-3 px-4 sm:h-[72px] sm:px-6 lg:px-10">
           <Link href="/" className="group flex shrink-0 items-center gap-2.5">
             <AppIcon className="h-8 w-8 shrink-0" />

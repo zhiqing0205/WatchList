@@ -258,51 +258,48 @@ export async function getMediaItemsWithProgress(options?: {
 
   const tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
   const movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
-
-  if (tvItems.length > 0) {
-    const tvRows = await db.select().from(tvProgress);
-    for (const row of tvRows) {
-      if (tvItems.includes(row.mediaItemId)) {
-        tvProgressMap[row.mediaItemId] = {
-          currentSeason: row.currentSeason,
-          currentEpisode: row.currentEpisode,
-          totalSeasons: row.totalSeasons,
-          seasonDetails: row.seasonDetails,
-        };
-      }
-    }
-  }
-
-  if (movieItems.length > 0) {
-    const movieRows = await db.select().from(movieProgress);
-    for (const row of movieRows) {
-      if (movieItems.includes(row.mediaItemId)) {
-        movieProgressMap[row.mediaItemId] = {
-          watched: row.watched,
-          watchedAt: row.watchedAt,
-        };
-      }
-    }
-  }
-
-  // Fetch tags for all items
   const tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
-  if (itemIds.length > 0) {
-    const tagRows = await db
-      .select({
-        mediaItemId: mediaTags.mediaItemId,
-        tagId: tags.id,
-        tagName: tags.name,
-        tagColor: tags.color,
-      })
-      .from(mediaTags)
-      .innerJoin(tags, eq(mediaTags.tagId, tags.id));
-    for (const row of tagRows) {
-      if (itemIds.includes(row.mediaItemId)) {
-        if (!tagsMap[row.mediaItemId]) tagsMap[row.mediaItemId] = [];
-        tagsMap[row.mediaItemId].push({ id: row.tagId, name: row.tagName, color: row.tagColor });
-      }
-    }
+
+  const [tvRows, movieRows, tagRows] = await Promise.all([
+    tvItems.length > 0
+      ? db.select().from(tvProgress).where(inArray(tvProgress.mediaItemId, tvItems))
+      : Promise.resolve([]),
+    movieItems.length > 0
+      ? db.select().from(movieProgress).where(inArray(movieProgress.mediaItemId, movieItems))
+      : Promise.resolve([]),
+    itemIds.length > 0
+      ? db
+          .select({
+            mediaItemId: mediaTags.mediaItemId,
+            tagId: tags.id,
+            tagName: tags.name,
+            tagColor: tags.color,
+          })
+          .from(mediaTags)
+          .innerJoin(tags, eq(mediaTags.tagId, tags.id))
+          .where(inArray(mediaTags.mediaItemId, itemIds))
+      : Promise.resolve([]),
+  ]);
+
+  for (const row of tvRows) {
+    tvProgressMap[row.mediaItemId] = {
+      currentSeason: row.currentSeason,
+      currentEpisode: row.currentEpisode,
+      totalSeasons: row.totalSeasons,
+      seasonDetails: row.seasonDetails,
+    };
+  }
+
+  for (const row of movieRows) {
+    movieProgressMap[row.mediaItemId] = {
+      watched: row.watched,
+      watchedAt: row.watchedAt,
+    };
+  }
+
+  for (const row of tagRows) {
+    if (!tagsMap[row.mediaItemId]) tagsMap[row.mediaItemId] = [];
+    tagsMap[row.mediaItemId].push({ id: row.tagId, name: row.tagName, color: row.tagColor });
   }
 
   const itemsWithProgress = items.map((item) => ({
@@ -737,7 +734,10 @@ export async function togglePin(id: number) {
   return newValue > 0;
 }
 
-export async function refetchMediaMetadata(id: number, options?: { silent?: boolean }) {
+export async function refetchMediaMetadata(
+  id: number,
+  options?: { silent?: boolean; skipDouban?: boolean }
+) {
   await ensureMigrated();
   const { getMediaDetails } = await import("@/lib/tmdb");
 
@@ -787,16 +787,16 @@ export async function refetchMediaMetadata(id: number, options?: { silent?: bool
   }
   // All other statuses (watching, completed, on_hold, dropped) are never touched
 
-  // Optionally sync Douban rating if enabled and doubanUrl is configured
+  // Optionally sync Douban rating when triggered individually (bulk cron uses throttled batch)
   let doubanUpdate: {
     doubanRating?: number | null;
     doubanVotes?: number | null;
     doubanUpdatedAt?: string;
   } = {};
-  if (item.doubanUrl) {
+  if (!options?.skipDouban && item.doubanUrl) {
     try {
       const syncDouban = await getConfigValue("douban_sync_in_cron");
-      if (syncDouban === "true") {
+      if (syncDouban !== "false") {
         const proxyUrl = await getConfigValue("douban_proxy_url");
         const fetched = await fetchDoubanRating(item.doubanUrl, {
           mediaType: item.mediaType as "movie" | "tv",
@@ -994,153 +994,141 @@ export async function getProgressHistoryList(limit = 30) {
   return rows;
 }
 
-// Dashboard stats
+// Dashboard stats (parallelized queries for fast load)
 export async function getDashboardStats() {
   await ensureMigrated();
-  const [totalCount] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(mediaItems);
-
-  const statusCounts = await db
-    .select({
-      status: mediaItems.status,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .groupBy(mediaItems.status);
-
-  const typeCounts = await db
-    .select({
-      mediaType: mediaItems.mediaType,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .groupBy(mediaItems.mediaType);
-
-  // Rating distribution — based on TMDB voteAverage floored to integer (1-10 buckets)
-  const ratingCounts = await db
-    .select({
-      rating: sql<number>`CAST(${mediaItems.voteAverage} AS INTEGER)`,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .where(sql`${mediaItems.voteAverage} IS NOT NULL AND ${mediaItems.voteAverage} > 0`)
-    .groupBy(sql`CAST(${mediaItems.voteAverage} AS INTEGER)`);
-
-  // Tag distribution — count media items per user-managed tag
-  const tagCounts = await db
-    .select({
-      name: tags.name,
-      color: tags.color,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaTags)
-    .innerJoin(tags, eq(mediaTags.tagId, tags.id))
-    .groupBy(tags.id)
-    .orderBy(desc(sql`count(*)`));
-
-  // Monthly additions (last 12 months)
-  const monthlyAdds = await db
-    .select({
-      month: sql<string>`strftime('%Y-%m', ${mediaItems.createdAt})`,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .where(sql`${mediaItems.createdAt} >= datetime('now', '-12 months')`)
-    .groupBy(sql`strftime('%Y-%m', ${mediaItems.createdAt})`)
-    .orderBy(sql`strftime('%Y-%m', ${mediaItems.createdAt})`);
-
-  // Recent 7 days: added count
-  const [recent7dAdded] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(mediaItems)
-    .where(sql`${mediaItems.createdAt} >= datetime('now', '-7 days')`);
-
-  // Recent 7 days: completed count (status changed to completed in last 7 days)
-  const [recent7dCompleted] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(progressHistory)
-    .where(
-      sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= datetime('now', '-7 days')`
-    );
-
-  // Rating history total count
-  const [ratingHistoryCount] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(ratingHistory);
-
-  // Last backup time from site_config
   const { siteConfig: siteConfigTable } = await import("@/db/schema");
-  const [backupRow] = await db
-    .select()
-    .from(siteConfigTable)
-    .where(eq(siteConfigTable.key, "last_backup_time"))
-    .limit(1);
 
-  // Douban rating distribution (1-10 buckets)
-  const doubanRatingCounts = await db
-    .select({
-      rating: sql<number>`CAST(${mediaItems.doubanRating} AS INTEGER)`,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .where(sql`${mediaItems.doubanRating} IS NOT NULL AND ${mediaItems.doubanRating} > 0`)
-    .groupBy(sql`CAST(${mediaItems.doubanRating} AS INTEGER)`);
+  const [
+    totalCountRes,
+    statusCounts,
+    typeCounts,
+    ratingCounts,
+    doubanRatingCounts,
+    avgRowRes,
+    tagCounts,
+    countryCounts,
+    monthlyAdds,
+    monthlyCompletedRows,
+    recent7dAddedRes,
+    recent7dCompletedRes,
+    dailyAddedRows,
+    dailyCompletedRows,
+    ratingHistoryCountRes,
+    backupRowRes,
+    allTvProg,
+    recentHistory,
+  ] = await Promise.all([
+    db.select({ count: sql<number>`count(*)` }).from(mediaItems),
+    db
+      .select({ status: mediaItems.status, count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .groupBy(mediaItems.status),
+    db
+      .select({ mediaType: mediaItems.mediaType, count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .groupBy(mediaItems.mediaType),
+    db
+      .select({
+        rating: sql<number>`CAST(${mediaItems.voteAverage} AS INTEGER)`,
+        count: sql<number>`count(*)`,
+      })
+      .from(mediaItems)
+      .where(sql`${mediaItems.voteAverage} IS NOT NULL AND ${mediaItems.voteAverage} > 0`)
+      .groupBy(sql`CAST(${mediaItems.voteAverage} AS INTEGER)`),
+    db
+      .select({
+        rating: sql<number>`CAST(${mediaItems.doubanRating} AS INTEGER)`,
+        count: sql<number>`count(*)`,
+      })
+      .from(mediaItems)
+      .where(sql`${mediaItems.doubanRating} IS NOT NULL AND ${mediaItems.doubanRating} > 0`)
+      .groupBy(sql`CAST(${mediaItems.doubanRating} AS INTEGER)`),
+    db
+      .select({
+        avgTmdb: sql<number | null>`AVG(CASE WHEN ${mediaItems.voteAverage} > 0 THEN ${mediaItems.voteAverage} END)`,
+        avgDouban: sql<number | null>`AVG(CASE WHEN ${mediaItems.doubanRating} > 0 THEN ${mediaItems.doubanRating} END)`,
+        doubanCount: sql<number>`SUM(CASE WHEN ${mediaItems.doubanRating} IS NOT NULL AND ${mediaItems.doubanRating} > 0 THEN 1 ELSE 0 END)`,
+      })
+      .from(mediaItems),
+    db
+      .select({ name: tags.name, color: tags.color, count: sql<number>`count(*)` })
+      .from(mediaTags)
+      .innerJoin(tags, eq(mediaTags.tagId, tags.id))
+      .groupBy(tags.id)
+      .orderBy(desc(sql`count(*)`)),
+    db
+      .select({ country: mediaItems.originCountry, count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .where(sql`${mediaItems.originCountry} IS NOT NULL AND ${mediaItems.originCountry} != ''`)
+      .groupBy(mediaItems.originCountry)
+      .orderBy(desc(sql`count(*)`))
+      .limit(6),
+    db
+      .select({
+        month: sql<string>`strftime('%Y-%m', ${mediaItems.createdAt})`,
+        count: sql<number>`count(*)`,
+      })
+      .from(mediaItems)
+      .where(sql`${mediaItems.createdAt} >= datetime('now', '-12 months')`)
+      .groupBy(sql`strftime('%Y-%m', ${mediaItems.createdAt})`)
+      .orderBy(sql`strftime('%Y-%m', ${mediaItems.createdAt})`),
+    db
+      .select({
+        month: sql<string>`strftime('%Y-%m', ${progressHistory.createdAt})`,
+        count: sql<number>`count(*)`,
+      })
+      .from(progressHistory)
+      .where(
+        sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= datetime('now', '-12 months')`
+      )
+      .groupBy(sql`strftime('%Y-%m', ${progressHistory.createdAt})`)
+      .orderBy(sql`strftime('%Y-%m', ${progressHistory.createdAt})`),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .where(sql`${mediaItems.createdAt} >= datetime('now', '-7 days')`),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(progressHistory)
+      .where(
+        sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= datetime('now', '-7 days')`
+      ),
+    db
+      .select({ day: sql<string>`date(${mediaItems.createdAt})`, count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .where(sql`${mediaItems.createdAt} >= date('now', '-6 days')`)
+      .groupBy(sql`date(${mediaItems.createdAt})`),
+    db
+      .select({ day: sql<string>`date(${progressHistory.createdAt})`, count: sql<number>`count(*)` })
+      .from(progressHistory)
+      .where(
+        sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= date('now', '-6 days')`
+      )
+      .groupBy(sql`date(${progressHistory.createdAt})`),
+    db.select({ count: sql<number>`count(*)` }).from(ratingHistory),
+    db
+      .select()
+      .from(siteConfigTable)
+      .where(eq(siteConfigTable.key, "last_backup_time"))
+      .limit(1),
+    db
+      .select({
+        currentSeason: tvProgress.currentSeason,
+        currentEpisode: tvProgress.currentEpisode,
+        totalSeasons: tvProgress.totalSeasons,
+        seasonDetails: tvProgress.seasonDetails,
+      })
+      .from(tvProgress),
+    getProgressHistoryList(20),
+  ]);
 
-  // Averages & Douban count
-  const [avgRow] = await db
-    .select({
-      avgTmdb: sql<number | null>`AVG(CASE WHEN ${mediaItems.voteAverage} > 0 THEN ${mediaItems.voteAverage} END)`,
-      avgDouban: sql<number | null>`AVG(CASE WHEN ${mediaItems.doubanRating} > 0 THEN ${mediaItems.doubanRating} END)`,
-      doubanCount: sql<number>`SUM(CASE WHEN ${mediaItems.doubanRating} IS NOT NULL AND ${mediaItems.doubanRating} > 0 THEN 1 ELSE 0 END)`,
-    })
-    .from(mediaItems);
-
-  // Country distribution (top 6)
-  const countryCounts = await db
-    .select({
-      country: mediaItems.originCountry,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .where(sql`${mediaItems.originCountry} IS NOT NULL AND ${mediaItems.originCountry} != ''`)
-    .groupBy(mediaItems.originCountry)
-    .orderBy(desc(sql`count(*)`))
-    .limit(6);
-
-  // Monthly completions (last 12 months)
-  const monthlyCompletedRows = await db
-    .select({
-      month: sql<string>`strftime('%Y-%m', ${progressHistory.createdAt})`,
-      count: sql<number>`count(*)`,
-    })
-    .from(progressHistory)
-    .where(
-      sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= datetime('now', '-12 months')`
-    )
-    .groupBy(sql`strftime('%Y-%m', ${progressHistory.createdAt})`)
-    .orderBy(sql`strftime('%Y-%m', ${progressHistory.createdAt})`);
-
-  // Daily 7-day sparklines
-  const dailyAddedRows = await db
-    .select({
-      day: sql<string>`date(${mediaItems.createdAt})`,
-      count: sql<number>`count(*)`,
-    })
-    .from(mediaItems)
-    .where(sql`${mediaItems.createdAt} >= date('now', '-6 days')`)
-    .groupBy(sql`date(${mediaItems.createdAt})`);
-
-  const dailyCompletedRows = await db
-    .select({
-      day: sql<string>`date(${progressHistory.createdAt})`,
-      count: sql<number>`count(*)`,
-    })
-    .from(progressHistory)
-    .where(
-      sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= date('now', '-6 days')`
-    )
-    .groupBy(sql`date(${progressHistory.createdAt})`);
+  const totalCount = totalCountRes[0];
+  const avgRow = avgRowRes[0];
+  const recent7dAdded = recent7dAddedRes[0];
+  const recent7dCompleted = recent7dCompletedRes[0];
+  const ratingHistoryCount = ratingHistoryCountRes[0];
+  const backupRow = backupRowRes[0];
 
   const dailyAddedMap = Object.fromEntries(dailyAddedRows.map((r) => [r.day, r.count]));
   const dailyCompletedMap = Object.fromEntries(dailyCompletedRows.map((r) => [r.day, r.count]));
@@ -1152,15 +1140,6 @@ export async function getDashboardStats() {
     daily7dCompleted.push(dailyCompletedMap[d] || 0);
   }
 
-  // TV episodes watched vs total
-  const allTvProg = await db
-    .select({
-      currentSeason: tvProgress.currentSeason,
-      currentEpisode: tvProgress.currentEpisode,
-      totalSeasons: tvProgress.totalSeasons,
-      seasonDetails: tvProgress.seasonDetails,
-    })
-    .from(tvProgress);
   let tvWatchedEpisodes = 0;
   let tvTotalEpisodes = 0;
   for (const tp of allTvProg) {
@@ -1168,8 +1147,6 @@ export async function getDashboardStats() {
     tvWatchedEpisodes += info.watchedEps;
     tvTotalEpisodes += info.totalEps;
   }
-
-  const recentHistory = await getProgressHistoryList(20);
 
   return {
     total: totalCount.count,
@@ -1196,7 +1173,7 @@ export async function getDashboardStats() {
   };
 }
 
-// Get media items grouped by status for homepage
+// Get media items grouped by status for homepage (2 parallel batches instead of 30 sequential queries)
 export async function getMediaItemsGroupedByStatus(options?: {
   mediaType?: string;
   visibleOnly?: boolean;
@@ -1209,92 +1186,90 @@ export async function getMediaItemsGroupedByStatus(options?: {
   const { mediaType, visibleOnly = true, limit = 15, sortField, sortDir, statusSorts } = options || {};
 
   const statuses = ["airing", "upcoming", "watching", "planned", "completed", "on_hold"] as const;
-  const groups: { status: string; items: Awaited<ReturnType<typeof getMediaItemsWithProgress>>["items"]; total: number }[] = [];
 
-  for (const status of statuses) {
-    const conditions = [
-      eq(mediaItems.status, status),
-    ];
-    if (mediaType) conditions.push(eq(mediaItems.mediaType, mediaType as "movie" | "tv"));
-    if (visibleOnly) conditions.push(eq(mediaItems.isVisible, true));
+  const statusResults = await Promise.all(
+    statuses.map(async (status) => {
+      const conditions = [eq(mediaItems.status, status)];
+      if (mediaType) conditions.push(eq(mediaItems.mediaType, mediaType as "movie" | "tv"));
+      if (visibleOnly) conditions.push(eq(mediaItems.isVisible, true));
+      const where = and(...conditions);
 
-    const where = and(...conditions);
+      const ss = statusSorts?.[status];
+      const sf = ss?.sortField || sortField;
+      const sd = ss?.sortDir || sortDir;
 
-    const ss = statusSorts?.[status];
-    const sf = ss?.sortField || sortField;
-    const sd = ss?.sortDir || sortDir;
+      const [items, countResult] = await Promise.all([
+        db.select().from(mediaItems).where(where).orderBy(buildSortOrder(sf, sd)).limit(limit),
+        db.select({ count: sql<number>`count(*)` }).from(mediaItems).where(where),
+      ]);
 
-    const [items, countResult] = await Promise.all([
-      db.select().from(mediaItems).where(where).orderBy(buildSortOrder(sf, sd)).limit(limit),
-      db.select({ count: sql<number>`count(*)` }).from(mediaItems).where(where),
-    ]);
+      return { status, items, total: countResult[0].count };
+    })
+  );
 
-    if (items.length === 0) continue;
+  const nonEmpty = statusResults.filter((g) => g.items.length > 0);
+  if (nonEmpty.length === 0) return [];
 
-    // Fetch progress
-    const tvItems = items.filter((i) => i.mediaType === "tv").map((i) => i.id);
-    const movieItems = items.filter((i) => i.mediaType === "movie").map((i) => i.id);
+  const allItems = nonEmpty.flatMap((g) => g.items);
+  const allItemIds = [...new Set(allItems.map((i) => i.id))];
+  const tvIds = [...new Set(allItems.filter((i) => i.mediaType === "tv").map((i) => i.id))];
+  const movieIds = [...new Set(allItems.filter((i) => i.mediaType === "movie").map((i) => i.id))];
 
-    const tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
-    const movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
+  const [tvRows, movieRows, tagRows] = await Promise.all([
+    tvIds.length > 0
+      ? db.select().from(tvProgress).where(inArray(tvProgress.mediaItemId, tvIds))
+      : Promise.resolve([]),
+    movieIds.length > 0
+      ? db.select().from(movieProgress).where(inArray(movieProgress.mediaItemId, movieIds))
+      : Promise.resolve([]),
+    allItemIds.length > 0
+      ? db
+          .select({
+            mediaItemId: mediaTags.mediaItemId,
+            tagId: tags.id,
+            tagName: tags.name,
+            tagColor: tags.color,
+          })
+          .from(mediaTags)
+          .innerJoin(tags, eq(mediaTags.tagId, tags.id))
+          .where(inArray(mediaTags.mediaItemId, allItemIds))
+      : Promise.resolve([]),
+  ]);
 
-    if (tvItems.length > 0) {
-      const tvRows = await db.select().from(tvProgress).where(inArray(tvProgress.mediaItemId, tvItems));
-      for (const row of tvRows) {
-        tvProgressMap[row.mediaItemId] = {
-          currentSeason: row.currentSeason,
-          currentEpisode: row.currentEpisode,
-          totalSeasons: row.totalSeasons,
-          seasonDetails: row.seasonDetails,
-        };
-      }
-    }
+  const tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
+  for (const row of tvRows) {
+    tvProgressMap[row.mediaItemId] = {
+      currentSeason: row.currentSeason,
+      currentEpisode: row.currentEpisode,
+      totalSeasons: row.totalSeasons,
+      seasonDetails: row.seasonDetails,
+    };
+  }
 
-    if (movieItems.length > 0) {
-      const movieRows = await db.select().from(movieProgress).where(inArray(movieProgress.mediaItemId, movieItems));
-      for (const row of movieRows) {
-        movieProgressMap[row.mediaItemId] = {
-          watched: row.watched,
-          watchedAt: row.watchedAt,
-        };
-      }
-    }
+  const movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
+  for (const row of movieRows) {
+    movieProgressMap[row.mediaItemId] = {
+      watched: row.watched,
+      watchedAt: row.watchedAt,
+    };
+  }
 
-    // Fetch tags
-    const allItemIds = items.map((i) => i.id);
-    const tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
-    if (allItemIds.length > 0) {
-      const tagRows = await db
-        .select({
-          mediaItemId: mediaTags.mediaItemId,
-          tagId: tags.id,
-          tagName: tags.name,
-          tagColor: tags.color,
-        })
-        .from(mediaTags)
-        .innerJoin(tags, eq(mediaTags.tagId, tags.id))
-        .where(inArray(mediaTags.mediaItemId, allItemIds));
-      for (const row of tagRows) {
-        if (!tagsMap[row.mediaItemId]) tagsMap[row.mediaItemId] = [];
-        tagsMap[row.mediaItemId].push({ id: row.tagId, name: row.tagName, color: row.tagColor });
-      }
-    }
+  const tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
+  for (const row of tagRows) {
+    if (!tagsMap[row.mediaItemId]) tagsMap[row.mediaItemId] = [];
+    tagsMap[row.mediaItemId].push({ id: row.tagId, name: row.tagName, color: row.tagColor });
+  }
 
-    const itemsWithProgress = items.map((item) => ({
+  return nonEmpty.map((g) => ({
+    status: g.status,
+    total: g.total,
+    items: g.items.map((item) => ({
       ...item,
       tvProgress: tvProgressMap[item.id] || null,
       movieProgress: movieProgressMap[item.id] || null,
       tags: tagsMap[item.id] || [],
-    }));
-
-    groups.push({
-      status,
-      items: itemsWithProgress,
-      total: countResult[0].count,
-    });
-  }
-
-  return groups;
+    })),
+  }));
 }
 
 // Get media items by tag
@@ -1391,39 +1366,46 @@ export async function getSystemLogs(page = 1, limit = 50, filters?: { level?: st
 
 // Refresh all media metadata (used by cron and manual trigger)
 const MAX_RATING_HISTORY = 30;
+const RATING_CHANGE_THRESHOLD = 0.05;
+const DOUBAN_BATCH_LIMIT = 8;
 
-async function recordRatingSnapshot(mediaItemId: number, voteAverage: number | null): Promise<boolean> {
-  if (voteAverage == null) return false;
+async function recordRatingSnapshot(
+  mediaItemId: number,
+  voteAverage: number | null,
+  source: "tmdb" | "douban" = "tmdb"
+): Promise<boolean> {
+  if (voteAverage == null || voteAverage <= 0) return false;
 
-  // Round to 1 decimal to avoid duplicate records from tiny TMDB fluctuations
-  const rounded = Math.round(voteAverage * 10) / 10;
+  // Keep 3-decimal precision so TMDB's exact score is preserved without 1-decimal rounding jitter
+  const exact = Math.round(voteAverage * 1000) / 1000;
 
-  // Get the most recent record for this media item
+  // Get the most recent record for this media item & source
   const [latest] = await db
     .select({ voteAverage: ratingHistory.voteAverage })
     .from(ratingHistory)
-    .where(eq(ratingHistory.mediaItemId, mediaItemId))
+    .where(and(eq(ratingHistory.mediaItemId, mediaItemId), eq(ratingHistory.source, source)))
     .orderBy(desc(ratingHistory.recordedAt))
     .limit(1);
 
-  // Skip if rating unchanged (compare rounded values)
-  if (latest && Math.round(latest.voteAverage * 10) / 10 === rounded) return false;
+  // Only record when the real delta is >= 0.05 (prevents false 0.1 jumps from rounding)
+  if (latest && Math.abs(latest.voteAverage - exact) < RATING_CHANGE_THRESHOLD) {
+    return false;
+  }
 
-  // Insert new snapshot with rounded value
-  await db.insert(ratingHistory).values({ mediaItemId, voteAverage: rounded });
+  await db.insert(ratingHistory).values({ mediaItemId, voteAverage: exact, source });
 
-  // Trim to MAX_RATING_HISTORY per media item
+  // Trim to MAX_RATING_HISTORY per (mediaItemId, source)
   const count = await db
     .select({ count: sql<number>`count(*)` })
     .from(ratingHistory)
-    .where(eq(ratingHistory.mediaItemId, mediaItemId));
+    .where(and(eq(ratingHistory.mediaItemId, mediaItemId), eq(ratingHistory.source, source)));
 
   if (count[0].count > MAX_RATING_HISTORY) {
     const excess = count[0].count - MAX_RATING_HISTORY;
     const oldest = await db
       .select({ id: ratingHistory.id })
       .from(ratingHistory)
-      .where(eq(ratingHistory.mediaItemId, mediaItemId))
+      .where(and(eq(ratingHistory.mediaItemId, mediaItemId), eq(ratingHistory.source, source)))
       .orderBy(asc(ratingHistory.recordedAt))
       .limit(excess);
     if (oldest.length > 0) {
@@ -1433,6 +1415,10 @@ async function recordRatingSnapshot(mediaItemId: number, voteAverage: number | n
     }
   }
   return true;
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function refreshAllMetadata(options?: { manual?: boolean }) {
@@ -1450,15 +1436,14 @@ export async function refreshAllMetadata(options?: { manual?: boolean }) {
 
   for (const item of allItems) {
     try {
-      await refetchMediaMetadata(item.id, { silent: true });
-      // Record rating snapshot during cron runs
+      await refetchMediaMetadata(item.id, { silent: true, skipDouban: true });
       if (!isManual) {
         const [updated] = await db
           .select({ voteAverage: mediaItems.voteAverage })
           .from(mediaItems)
           .where(eq(mediaItems.id, item.id))
           .limit(1);
-        const recorded = await recordRatingSnapshot(item.id, updated?.voteAverage ?? null);
+        const recorded = await recordRatingSnapshot(item.id, updated?.voteAverage ?? null, "tmdb");
         if (recorded) newRatings++;
       }
       success++;
@@ -1468,14 +1453,131 @@ export async function refreshAllMetadata(options?: { manual?: boolean }) {
     }
   }
 
+  // Throttled anti-crawl Douban check for items with doubanUrl (cron only)
+  let doubanChecked = 0;
+  let doubanChanged = 0;
+  let doubanSkippedCircuit = false;
+
+  if (!isManual) {
+    try {
+      const syncDouban = await getConfigValue("douban_sync_in_cron");
+      if (syncDouban !== "false") {
+        const intervalRaw = await getConfigValue("douban_sync_interval_days");
+        const intervalDays = Math.min(60, Math.max(1, Number(intervalRaw) || 7));
+        const proxyUrl = await getConfigValue("douban_proxy_url");
+        const cutoffMs = Date.now() - intervalDays * 86400_000;
+
+        const doubanItems = await db
+          .select({
+            id: mediaItems.id,
+            title: mediaItems.title,
+            mediaType: mediaItems.mediaType,
+            doubanUrl: mediaItems.doubanUrl,
+            doubanRating: mediaItems.doubanRating,
+            doubanUpdatedAt: mediaItems.doubanUpdatedAt,
+          })
+          .from(mediaItems)
+          .where(sql`${mediaItems.doubanUrl} IS NOT NULL AND ${mediaItems.doubanUrl} != ''`);
+
+        const staleItems = doubanItems
+          .filter((it) => {
+            if (!it.doubanUpdatedAt) return true;
+            const ts = Date.parse(it.doubanUpdatedAt);
+            return Number.isNaN(ts) || ts < cutoffMs;
+          })
+          .sort((a, b) => {
+            const ta = a.doubanUpdatedAt ? Date.parse(a.doubanUpdatedAt) || 0 : 0;
+            const tb = b.doubanUpdatedAt ? Date.parse(b.doubanUpdatedAt) || 0 : 0;
+            return ta - tb;
+          })
+          .slice(0, DOUBAN_BATCH_LIMIT);
+
+        let consecutiveFailures = 0;
+        for (let i = 0; i < staleItems.length; i++) {
+          const item = staleItems[i];
+          if (!item.doubanUrl) continue;
+
+          if (i > 0) {
+            await sleep(1200 + Math.floor(Math.random() * 1300));
+          }
+
+          try {
+            const fetched = await fetchDoubanRating(item.doubanUrl, {
+              mediaType: item.mediaType as "movie" | "tv",
+              proxyUrl,
+            });
+            consecutiveFailures = 0;
+            doubanChecked++;
+
+            if (fetched.rating !== null) {
+              await db
+                .update(mediaItems)
+                .set({
+                  doubanRating: fetched.rating,
+                  ...(fetched.votes !== null ? { doubanVotes: fetched.votes } : {}),
+                  doubanUpdatedAt: new Date().toISOString(),
+                })
+                .where(eq(mediaItems.id, item.id));
+
+              const recorded = await recordRatingSnapshot(item.id, fetched.rating, "douban");
+              if (recorded) newRatings++;
+
+              if (
+                item.doubanRating != null &&
+                Math.abs(fetched.rating - item.doubanRating) >= RATING_CHANGE_THRESHOLD
+              ) {
+                doubanChanged++;
+                await writeSystemLog(
+                  "info",
+                  "douban_rating_changed",
+                  `「${item.title}」豆瓣评分变化: ${item.doubanRating.toFixed(1)} → ${fetched.rating.toFixed(1)}`,
+                  { id: item.id, from: item.doubanRating, to: fetched.rating }
+                );
+              }
+            }
+          } catch {
+            consecutiveFailures++;
+            if (consecutiveFailures >= 2) {
+              doubanSkippedCircuit = true;
+              await writeSystemLog(
+                "warn",
+                "douban_cron_sync",
+                `豆瓣抓取连续失败 ${consecutiveFailures} 次，已触发反爬熔断并跳过本轮剩余条目`,
+                { checked: doubanChecked, remaining: staleItems.length - i - 1 }
+              );
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      // Isolated: never fail cron metadata refresh
+    }
+  }
+
   await writeSystemLog(
-    failed > 0 ? "warn" : "info",
+    failed > 0 || doubanSkippedCircuit ? "warn" : "info",
     isManual ? "manual_metadata_refresh" : "cron_metadata_refresh",
-    `${isManual ? "手动" : "定时"}刷新元数据完成: 成功 ${success}, 失败 ${failed}, 共 ${allItems.length}${!isManual ? `, 新增 ${newRatings} 条评分历史` : ""}`,
-    { success, failed, total: allItems.length, newRatings: isManual ? undefined : newRatings, errors: errors.slice(0, 10) }
+    `${isManual ? "手动" : "定时"}刷新元数据完成: 成功 ${success}, 失败 ${failed}, 共 ${allItems.length}${
+      !isManual
+        ? `, 新增 ${newRatings} 条评分历史${
+            doubanChecked > 0 ? `, 豆瓣轮询 ${doubanChecked} 部（变化 ${doubanChanged} 部）` : ""
+          }`
+        : ""
+    }`,
+    {
+      success,
+      failed,
+      total: allItems.length,
+      newRatings: isManual ? undefined : newRatings,
+      doubanChecked: isManual ? undefined : doubanChecked,
+      doubanChanged: isManual ? undefined : doubanChanged,
+      doubanSkippedCircuit: isManual ? undefined : doubanSkippedCircuit,
+      errors: errors.slice(0, 10),
+    }
   );
 
-  return { success, failed, total: allItems.length };
+  return { success, failed, total: allItems.length, doubanChecked, doubanChanged };
 }
 
 export async function getRatingHistory(mediaItemId: number) {
@@ -1484,6 +1586,7 @@ export async function getRatingHistory(mediaItemId: number) {
     .select({
       id: ratingHistory.id,
       voteAverage: ratingHistory.voteAverage,
+      source: ratingHistory.source,
       recordedAt: ratingHistory.recordedAt,
     })
     .from(ratingHistory)
@@ -1500,6 +1603,7 @@ export async function getAllRatingHistory(options?: { page?: number; limit?: num
       .select({
         id: ratingHistory.id,
         voteAverage: ratingHistory.voteAverage,
+        source: ratingHistory.source,
         recordedAt: ratingHistory.recordedAt,
         mediaItemId: ratingHistory.mediaItemId,
         title: mediaItems.title,
@@ -1508,6 +1612,7 @@ export async function getAllRatingHistory(options?: { page?: number; limit?: num
         previousVoteAverage: sql<number | null>`(
           SELECT rh2.vote_average FROM rating_history rh2
           WHERE rh2.media_item_id = ${ratingHistory.mediaItemId}
+            AND COALESCE(rh2.source, 'tmdb') = COALESCE(${ratingHistory.source}, 'tmdb')
             AND rh2.recorded_at < ${ratingHistory.recordedAt}
           ORDER BY rh2.recorded_at DESC LIMIT 1
         )`,
@@ -1532,14 +1637,16 @@ export async function getAllRatingHistory(options?: { page?: number; limit?: num
       .where(sql`(
         SELECT rh2.vote_average FROM rating_history rh2
         WHERE rh2.media_item_id = ${ratingHistory.mediaItemId}
+          AND COALESCE(rh2.source, 'tmdb') = COALESCE(${ratingHistory.source}, 'tmdb')
           AND rh2.recorded_at < ${ratingHistory.recordedAt}
         ORDER BY rh2.recorded_at DESC LIMIT 1
-      ) IS NOT NULL AND round((
+      ) IS NOT NULL AND ABS((
         SELECT rh2.vote_average FROM rating_history rh2
         WHERE rh2.media_item_id = ${ratingHistory.mediaItemId}
+          AND COALESCE(rh2.source, 'tmdb') = COALESCE(${ratingHistory.source}, 'tmdb')
           AND rh2.recorded_at < ${ratingHistory.recordedAt}
         ORDER BY rh2.recorded_at DESC LIMIT 1
-      ) * 10) != round(${ratingHistory.voteAverage} * 10)`),
+      ) - ${ratingHistory.voteAverage}) >= 0.049`),
   ]);
 
   return {

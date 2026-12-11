@@ -1,8 +1,6 @@
 export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
-import Image from "next/image";
-import Link from "next/link";
 import {
   getMediaItemsWithProgress,
   getMediaItemsGroupedByStatus,
@@ -15,24 +13,21 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusSection } from "@/components/status-section";
 import { SortButtons } from "@/components/sort-controls";
 import { MediaGrid, type MediaCardItem } from "@/components/media-card";
-import { STATUS_LABELS, STATUS_BADGE_COLORS, HOMEPAGE_STATUS_ORDER } from "@/lib/status";
-import { getImageUrl, getCountryName } from "@/lib/tmdb";
-import { computeTvWatchedInfo } from "@/lib/progress";
-import { formatDoubanVotes } from "@/lib/douban";
-import { Clapperboard, Star, ExternalLink, Play, ArrowRight, Flame } from "lucide-react";
+import { HeroStageCarousel } from "@/components/hero-stage-carousel";
+import { STATUS_LABELS, HOMEPAGE_STATUS_ORDER } from "@/lib/status";
+import { Clapperboard } from "lucide-react";
 
 interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-function pickHeroAndRail(
+function pickHeroItems(
   groups: { status: string; items: MediaCardItem[] }[],
   movieItems: MediaCardItem[]
-): { spotlight: MediaCardItem | null; upNext: MediaCardItem[] } {
+): MediaCardItem[] {
   const pool: MediaCardItem[] = [];
   const seen = new Set<number>();
 
-  // Prioritize pinned items, then watching/airing/planned, then remaining
   const orderedAll: MediaCardItem[] = [];
   for (const g of groups) orderedAll.push(...g.items);
   orderedAll.push(...movieItems);
@@ -61,10 +56,7 @@ function pickHeroAndRail(
     }
   }
 
-  return {
-    spotlight: pool[0] || null,
-    upNext: pool.slice(1, 5),
-  };
+  return pool.slice(0, 5);
 }
 
 export default async function HomePage({ searchParams }: Props) {
@@ -175,251 +167,12 @@ export default async function HomePage({ searchParams }: Props) {
 
   const movieItems = movieResult.items;
   const movieTotal = movieResult.total;
-  const { spotlight, upNext } = pickHeroAndRail(groups, movieItems);
-
-  const spotlightTvInfo =
-    spotlight?.mediaType === "tv" && spotlight.tvProgress
-      ? computeTvWatchedInfo(spotlight.tvProgress)
-      : null;
-  const spotlightPercent = spotlight
-    ? spotlight.mediaType === "movie"
-      ? spotlight.movieProgress?.watched
-        ? 100
-        : 0
-      : spotlightTvInfo?.progressPercent || 0
-    : 0;
-  const spotlightGenres: string[] = spotlight?.genres
-    ? JSON.parse(spotlight.genres)
-    : [];
+  const heroItems = pickHeroItems(groups, movieItems);
 
   return (
     <div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
-      {/* Danmaku Cinema Stage + Up-Next Rail */}
-      {spotlight && (
-        <section className="mb-10 grid gap-5 lg:grid-cols-12">
-          {/* Widescreen Hero Stage */}
-          <div
-            className={`relative flex min-h-[380px] flex-col justify-between overflow-hidden rounded-[18px] border border-[#2B3444] bg-[#141821] sm:min-h-[430px] ${
-              upNext.length > 0 ? "lg:col-span-8" : "lg:col-span-12"
-            }`}
-          >
-            {(spotlight.backdropPath || spotlight.posterPath) && (
-              <Image
-                src={getImageUrl(spotlight.backdropPath || spotlight.posterPath, "w1280")}
-                alt={spotlight.title}
-                fill
-                className="object-cover opacity-55"
-                priority
-              />
-            )}
-            <div
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(180deg, rgba(11,13,18,0.45) 0%, rgba(11,13,18,0.55) 42%, rgba(11,13,18,0.96) 100%)",
-              }}
-            />
-
-            {/* Top stage bar + subtle danmaku-style floating metadata pills */}
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 p-5 sm:p-7">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F2C14E] px-3 py-1 font-mono text-[11px] font-semibold text-[#0B0D12]">
-                  <Flame className="h-3 w-3" />
-                  {(spotlight.sortOrder || 0) > 0
-                    ? "置顶精选"
-                    : STATUS_LABELS[spotlight.status as keyof typeof STATUS_LABELS] || "精选"}
-                </span>
-                <span className="rounded-full border border-white/15 bg-[#0B0D12]/65 px-3 py-1 font-mono text-[11px] text-[#F5F2E9] backdrop-blur-md">
-                  {spotlight.mediaType === "tv" ? "剧集" : "电影"}
-                  {spotlight.releaseDate ? ` · ${spotlight.releaseDate.substring(0, 4)}` : ""}
-                  {spotlight.originCountry ? ` · ${getCountryName(spotlight.originCountry)}` : ""}
-                </span>
-              </div>
-
-              {spotlightGenres.length > 0 && (
-                <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
-                  {spotlightGenres.slice(0, 3).map((g, i) => (
-                    <span
-                      key={g}
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] backdrop-blur-md ${
-                        i === 0
-                          ? "border-[#F27D62]/45 bg-[#0B0D12]/65 text-[#F27D62]"
-                          : "border-white/15 bg-[#0B0D12]/55 text-[#F5F2E9]/85"
-                      }`}
-                    >
-                      {g}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Bottom hero content */}
-            <div className="relative z-10 space-y-4 p-5 pt-10 sm:p-7">
-              <div>
-                <h1 className="font-display text-3xl font-bold leading-[1.08] tracking-tight text-[#F5F2E9] sm:text-5xl">
-                  {spotlight.title}
-                </h1>
-                {spotlight.originalTitle && spotlight.originalTitle !== spotlight.title && (
-                  <p className="mt-1 font-mono text-xs text-[#9AA5B6]">
-                    {spotlight.originalTitle}
-                  </p>
-                )}
-              </div>
-
-              {/* Dual Ratings (Douban + TMDB, personal rating hidden) + Progress */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                {showDoubanRating &&
-                  spotlight.doubanRating != null &&
-                  spotlight.doubanRating > 0 && (
-                    <div className="inline-flex items-center gap-2 rounded-full border border-[#4ADE80]/40 bg-[#0B0D12]/80 px-3 py-1 backdrop-blur-sm">
-                      <span className="text-xs font-medium text-[#4ADE80]">豆瓣</span>
-                      <span className="font-mono text-sm font-semibold text-[#4ADE80] num">
-                        {spotlight.doubanRating.toFixed(1)}
-                      </span>
-                      {formatDoubanVotes(spotlight.doubanVotes) && (
-                        <span className="hidden font-mono text-[10px] text-[#9AA5B6] sm:inline">
-                          {formatDoubanVotes(spotlight.doubanVotes)}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                {spotlight.voteAverage != null && spotlight.voteAverage > 0 && (
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#F2C14E]/40 bg-[#0B0D12]/80 px-3 py-1 backdrop-blur-sm">
-                    <Star className="h-3.5 w-3.5 fill-[#F2C14E] text-[#F2C14E]" />
-                    <span className="text-xs text-[#9AA5B6]">TMDB</span>
-                    <span className="font-mono text-sm font-semibold text-[#F2C14E] num">
-                      {spotlight.voteAverage.toFixed(1)}
-                    </span>
-                  </div>
-                )}
-                {spotlightTvInfo &&
-                  spotlight.tvProgress &&
-                  (spotlight.tvProgress.currentEpisode || 0) > 0 && (
-                    <span className="rounded-full border border-[#F27D62]/40 bg-[#F27D62]/15 px-3 py-1 font-mono text-xs font-medium text-[#F27D62]">
-                      看到 S{String(spotlight.tvProgress.currentSeason).padStart(2, "0")}E
-                      {String(spotlight.tvProgress.currentEpisode).padStart(2, "0")} ·{" "}
-                      {spotlightTvInfo.progressPercent}%
-                    </span>
-                  )}
-              </div>
-
-              {spotlight.overview && (
-                <p className="max-w-2xl line-clamp-2 text-sm leading-relaxed text-[#9AA5B6]">
-                  {spotlight.overview}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href={`/${spotlight.id}`}
-                  className="inline-flex items-center gap-2 rounded-[10px] bg-[#F2C14E] px-4 py-2.5 text-sm font-semibold text-[#0B0D12] transition-colors hover:bg-[#e5b543]"
-                >
-                  查看详情
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                {spotlight.playUrl && (
-                  <a
-                    href={spotlight.playUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/90 px-4 py-2.5 text-sm font-medium text-[#F5F2E9] transition-colors hover:border-[#F2C14E]/60"
-                  >
-                    <Play className="h-4 w-4 fill-[#F2C14E] text-[#F2C14E]" />
-                    立即播放
-                  </a>
-                )}
-                {showDoubanRating && spotlight.doubanUrl && (
-                  <a
-                    href={spotlight.doubanUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#4ADE80]/35 bg-[#4ADE80]/10 px-4 py-2.5 text-sm font-medium text-[#4ADE80] transition-colors hover:bg-[#4ADE80]/20"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    豆瓣主页
-                  </a>
-                )}
-              </div>
-            </div>
-
-            {/* Bottom Cinema Timeline Progress Strip */}
-            <div className="relative z-10 h-[3px] w-full bg-[#2B3444]">
-              <div
-                className="h-full bg-[#F2C14E] shadow-[0_0_10px_rgba(242,193,78,0.85)]"
-                style={{ width: `${Math.max(spotlightPercent, 4)}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Right Up-Next Rail */}
-          {upNext.length > 0 && (
-            <div className="flex flex-col rounded-[18px] border border-[#2B3444] bg-[#141821] p-4 sm:p-5 lg:col-span-4">
-              <div className="mb-3 flex items-center justify-between border-b border-[#2B3444] pb-3">
-                <h2 className="font-display text-base font-semibold text-[#F5F2E9]">
-                  近期焦点
-                </h2>
-                <span className="rounded-full bg-[#1B2230] px-2.5 py-0.5 font-mono text-[11px] text-[#9AA5B6]">
-                  UP NEXT
-                </span>
-              </div>
-              <div className="flex flex-1 flex-col justify-between gap-2">
-                {upNext.map((item) => {
-                  const hasDouban =
-                    showDoubanRating && item.doubanRating != null && item.doubanRating > 0;
-                  const hasTmdb = item.voteAverage != null && item.voteAverage > 0;
-                  return (
-                    <Link
-                      key={item.id}
-                      href={`/${item.id}`}
-                      className="group flex items-center gap-3 rounded-[12px] border border-transparent p-2 transition-colors hover:border-[#2B3444] hover:bg-[#1B2230]"
-                    >
-                      <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[#2B3444] bg-[#1B2230]">
-                        <Image
-                          src={getImageUrl(item.posterPath, "w185")}
-                          alt={item.title}
-                          fill
-                          className="object-cover transition-transform duration-200 group-hover:scale-105"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] font-semibold ${
-                              STATUS_BADGE_COLORS[item.status as keyof typeof STATUS_BADGE_COLORS]
-                            }`}
-                          >
-                            {STATUS_LABELS[item.status as keyof typeof STATUS_LABELS]}
-                          </span>
-                          <p className="truncate font-display text-sm font-semibold text-[#F5F2E9] transition-colors group-hover:text-[#F2C14E]">
-                            {item.title}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#9AA5B6] num">
-                          <span>
-                            {item.mediaType === "tv" ? "剧集" : "电影"}
-                            {item.releaseDate ? ` · ${item.releaseDate.substring(0, 4)}` : ""}
-                          </span>
-                          {hasDouban && (
-                            <span className="text-[#4ADE80]">
-                              豆 {item.doubanRating!.toFixed(1)}
-                            </span>
-                          )}
-                          {hasTmdb && (
-                            <span className="text-[#F2C14E]">
-                              ★ {item.voteAverage!.toFixed(1)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      {/* Auto-rotating Danmaku Cinema Hero Carousel */}
+      <HeroStageCarousel items={heroItems} showDoubanRating={showDoubanRating} />
 
       <Suspense fallback={<Skeleton className="h-20 w-full rounded-[14px]" />}>
         <FilterBar tags={tags} hideStatus />

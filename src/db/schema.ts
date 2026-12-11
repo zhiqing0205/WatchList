@@ -111,6 +111,7 @@ export const ratingHistory = sqliteTable("rating_history", {
     .references(() => mediaItems.id, { onDelete: "cascade" })
     .notNull(),
   voteAverage: real("vote_average").notNull(),
+  source: text("source").notNull().default("tmdb"),
   recordedAt: text("recorded_at").default(sql`(datetime('now'))`),
 });
 

@@ -108,6 +108,8 @@ const migrationStatements = [
     \`recorded_at\` text DEFAULT (datetime('now')),
     FOREIGN KEY (\`media_item_id\`) REFERENCES \`media_items\`(\`id\`) ON UPDATE no action ON DELETE cascade
   )`,
+  // Add rating source column (tmdb | douban)
+  `ALTER TABLE \`rating_history\` ADD COLUMN \`source\` text DEFAULT 'tmdb'`,
 ];
 
 let migrated = false;

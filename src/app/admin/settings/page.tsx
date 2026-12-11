@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -79,7 +80,8 @@ export default function SettingsPage() {
   };
 
   const showDoubanRating = config.show_douban_rating !== "false";
-  const doubanSyncInCron = config.douban_sync_in_cron === "true";
+  const doubanSyncInCron = config.douban_sync_in_cron !== "false";
+  const doubanSyncIntervalDays = config.douban_sync_interval_days || "7";
   const doubanProxyUrl = config.douban_proxy_url || "";
 
   const handleSaveDouban = async () => {
@@ -93,6 +95,7 @@ export default function SettingsPage() {
         "douban_sync_in_cron",
         doubanSyncInCron ? "true" : "false"
       );
+      await setConfigValue("douban_sync_interval_days", doubanSyncIntervalDays);
       await setConfigValue("douban_proxy_url", doubanProxyUrl.trim());
       toast.success("豆瓣配置已保存");
     } catch {
@@ -284,11 +287,11 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className="flex items-center justify-between gap-4 rounded-[6px] border border-border bg-background/60 p-3">
+          <div className="flex items-center justify-between gap-4 rounded-[10px] border border-border bg-background/60 p-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">刷新元数据时同步抓取豆瓣评分</Label>
+              <Label className="text-sm font-medium">每日定时任务轮询豆瓣评分（防反爬模式）</Label>
               <p className="text-xs text-muted-foreground">
-                定时任务或批量刷新时，对已绑定豆瓣链接的条目自动尝试更新豆瓣评分。
+                每次定时任务最多按间隔周期抽检 8 部最久未更新的绑定条目，自动带随机延迟并在连续失败 2 次时触发熔断。
               </p>
             </div>
             <Switch
@@ -302,20 +305,42 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>豆瓣抓取代理地址（可选）</Label>
-            <Input
-              type="text"
-              value={doubanProxyUrl}
-              onChange={(e) =>
-                setConfig((prev) => ({ ...prev, douban_proxy_url: e.target.value }))
-              }
-              placeholder="https://your-proxy.example.com/?url={url}"
-            />
-            <p className="text-xs text-muted-foreground">
-              若部署在海外服务器（如 Vercel）被豆瓣限制访问，可配置自建反代地址（支持 {`{url}`} 占位符或前缀拼接）。
-            </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>豆瓣评分检测周期</Label>
+              <Select
+                value={doubanSyncIntervalDays}
+                onValueChange={(value) =>
+                  setConfig((prev) => ({ ...prev, douban_sync_interval_days: value }))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="3">每 3 天复查一次</SelectItem>
+                  <SelectItem value="7">每 7 天复查一次（推荐）</SelectItem>
+                  <SelectItem value="14">每 14 天复查一次</SelectItem>
+                  <SelectItem value="30">每 30 天复查一次</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>豆瓣抓取代理地址（可选）</Label>
+              <Input
+                type="text"
+                value={doubanProxyUrl}
+                onChange={(e) =>
+                  setConfig((prev) => ({ ...prev, douban_proxy_url: e.target.value }))
+                }
+                placeholder="https://your-proxy.example.com/?url={url}"
+              />
+            </div>
           </div>
+          <p className="text-xs text-muted-foreground">
+            若部署在海外节点（如 Vercel）被豆瓣限制访问，可配置自建反代地址（支持 {`{url}`} 占位符或前缀拼接）。
+          </p>
 
           <Button onClick={handleSaveDouban} disabled={savingDouban}>
             {savingDouban ? (

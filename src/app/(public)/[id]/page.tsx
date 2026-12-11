@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,6 +12,7 @@ import {
 import { getImageUrl, getCountryName, getMediaDetails } from "@/lib/tmdb";
 import { formatDoubanVotes } from "@/lib/douban";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Play, ArrowLeft, Star, ExternalLink, MessageSquareQuote } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { computeTvWatchedInfo } from "@/lib/progress";
@@ -34,6 +36,25 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+async function CastSectionLoader({
+  mediaType,
+  tmdbId,
+  isLoggedIn,
+}: {
+  mediaType: "movie" | "tv";
+  tmdbId: number;
+  isLoggedIn: boolean;
+}) {
+  let cast: TmdbCastMember[] = [];
+  try {
+    const details = await getMediaDetails(mediaType, tmdbId);
+    cast = details.credits?.cast?.slice(0, 30) || [];
+  } catch {
+    // Cast is optional
+  }
+  return <CastSection cast={cast} isLoggedIn={isLoggedIn} />;
+}
+
 export default async function MediaDetailPage({ params }: Props) {
   const { id } = await params;
   const item = await getMediaItemById(Number(id));
@@ -47,17 +68,6 @@ export default async function MediaDetailPage({ params }: Props) {
   ]);
   const isLoggedIn = !!session?.user;
   const { showDoubanRating } = displayConfig;
-
-  let cast: TmdbCastMember[] = [];
-  try {
-    const details = await getMediaDetails(
-      item.mediaType as "movie" | "tv",
-      item.tmdbId
-    );
-    cast = details.credits?.cast?.slice(0, 30) || [];
-  } catch {
-    // Cast is optional
-  }
 
   const genres: string[] = item.genres ? JSON.parse(item.genres) : [];
   const tvProg =
@@ -82,13 +92,33 @@ export default async function MediaDetailPage({ params }: Props) {
       : tvInfo?.progressPercent || 0;
   const doubanVotesText = formatDoubanVotes(item.doubanVotes);
 
+  const hasDoubanRating =
+    showDoubanRating && item.doubanRating != null && item.doubanRating > 0;
+  const hasTmdbRating = item.voteAverage != null && item.voteAverage > 0;
+  const hasAnyRating = hasDoubanRating || hasTmdbRating;
+
   return (
-    <div className="mx-auto max-w-[1500px] space-y-6 px-4 py-6 sm:px-6 lg:px-10">
+    <div className="relative mx-auto max-w-[1500px] space-y-6 px-4 py-6 sm:px-6 lg:px-10">
+      {/* Ambient blurred backdrop bleed */}
+      {(item.backdropPath || item.posterPath) && (
+        <div
+          className="pointer-events-none absolute -inset-x-10 -top-12 -z-10 h-[520px] overflow-hidden opacity-35 blur-[95px] saturate-150"
+          aria-hidden="true"
+        >
+          <Image
+            src={getImageUrl(item.backdropPath || item.posterPath, "w780")}
+            alt=""
+            fill
+            className="object-cover"
+          />
+        </div>
+      )}
+
       {/* Top breadcrumb */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#2B3444] bg-[#141821] px-3.5 py-1.5 font-mono text-xs text-[#F5F2E9] transition-colors hover:border-[#F2C14E]/60 hover:bg-[#1B2230] hover:text-[#F2C14E]"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#2B3444] bg-[#141821]/90 px-3.5 py-1.5 font-mono text-xs text-[#F5F2E9] backdrop-blur-sm transition-colors hover:border-[#F2C14E]/60 hover:bg-[#1B2230] hover:text-[#F2C14E]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           返回片单
@@ -123,13 +153,13 @@ export default async function MediaDetailPage({ params }: Props) {
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              "linear-gradient(110deg, rgba(11,13,18,0.95) 0%, rgba(20,24,33,0.86) 55%, rgba(11,13,18,0.92) 100%)",
+              "linear-gradient(110deg, rgba(11,13,18,0.95) 0%, rgba(20,24,33,0.86) 55%, rgba(11,13,18,0.94) 100%)",
           }}
         />
 
-        <div className="relative z-10 flex flex-col gap-7 p-6 sm:p-8 md:flex-row lg:gap-10">
-          {/* Poster */}
-          <div className="mx-auto w-48 shrink-0 md:mx-0 md:w-60">
+        <div className="relative z-10 flex flex-col gap-7 p-6 sm:p-8 lg:flex-row lg:items-stretch lg:gap-8">
+          {/* Left: Poster */}
+          <div className="mx-auto w-48 shrink-0 md:w-56 lg:mx-0">
             <div className="relative aspect-[2/3] overflow-hidden rounded-[14px] border border-[#2B3444] bg-[#1B2230] shadow-2xl">
               <Image
                 src={getImageUrl(item.posterPath)}
@@ -141,7 +171,7 @@ export default async function MediaDetailPage({ params }: Props) {
             </div>
           </div>
 
-          {/* Info */}
+          {/* Center: Title, Meta, Overview, Actions */}
           <div className="flex min-w-0 flex-1 flex-col justify-between space-y-5">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -172,42 +202,6 @@ export default async function MediaDetailPage({ params }: Props) {
                   </p>
                 )}
               </div>
-
-              {/* Dual Ratings (Douban + TMDB, personal rating hidden) */}
-              {((showDoubanRating && item.doubanRating != null && item.doubanRating > 0) ||
-                (item.voteAverage != null && item.voteAverage > 0)) && (
-                <div className="flex flex-wrap items-stretch gap-3 pt-1">
-                  {showDoubanRating && item.doubanRating != null && item.doubanRating > 0 && (
-                    <div className="flex items-center gap-3 rounded-[14px] border border-[#4ADE80]/35 bg-[#0B0D12]/80 px-4 py-2.5 backdrop-blur-sm">
-                      <div>
-                        <div className="text-xs font-medium text-[#4ADE80]">豆瓣评分</div>
-                        {doubanVotesText && (
-                          <div className="font-mono text-[10px] text-[#9AA5B6]">
-                            {doubanVotesText}
-                          </div>
-                        )}
-                      </div>
-                      <span className="font-mono text-2xl font-semibold text-[#4ADE80] num">
-                        {item.doubanRating.toFixed(1)}
-                      </span>
-                    </div>
-                  )}
-
-                  {item.voteAverage !== null &&
-                    item.voteAverage !== undefined &&
-                    item.voteAverage > 0 && (
-                      <div className="flex items-center gap-3 rounded-[14px] border border-[#F2C14E]/35 bg-[#0B0D12]/80 px-4 py-2.5 backdrop-blur-sm">
-                        <div className="flex items-center gap-1.5">
-                          <Star className="h-4 w-4 fill-[#F2C14E] text-[#F2C14E]" />
-                          <span className="text-xs text-[#9AA5B6]">TMDB 评分</span>
-                        </div>
-                        <span className="font-mono text-2xl font-semibold text-[#F2C14E] num">
-                          {item.voteAverage.toFixed(1)}
-                        </span>
-                      </div>
-                    )}
-                </div>
-              )}
 
               {item.overview && (
                 <p className="max-w-3xl text-sm leading-relaxed text-[#F5F2E9]/85">
@@ -243,6 +237,63 @@ export default async function MediaDetailPage({ params }: Props) {
               </div>
             )}
           </div>
+
+          {/* Right: Dedicated Dual-Rating Scoreboard Panel */}
+          {hasAnyRating && (
+            <div className="flex shrink-0 flex-col justify-center gap-3 border-t border-white/10 pt-5 lg:w-[236px] lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9AA5B6]">
+                评分概览 · RATINGS
+              </div>
+
+              {hasDoubanRating && (
+                <div className="rounded-[14px] border border-[#4ADE80]/35 bg-[#0B0D12]/80 p-4 backdrop-blur-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#4ADE80]">豆瓣评分</span>
+                    {item.doubanUrl && (
+                      <a
+                        href={item.doubanUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#4ADE80]/80 hover:text-[#4ADE80]"
+                        title="打开豆瓣页面"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-semibold text-[#4ADE80] num">
+                      {item.doubanRating!.toFixed(1)}
+                    </span>
+                    <span className="font-mono text-xs text-[#9AA5B6]">/ 10</span>
+                  </div>
+                  {doubanVotesText && (
+                    <div className="mt-1 font-mono text-[11px] text-[#9AA5B6]">
+                      {doubanVotesText}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hasTmdbRating && (
+                <div className="rounded-[14px] border border-[#F2C14E]/35 bg-[#0B0D12]/80 p-4 backdrop-blur-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#9AA5B6]">TMDB 评分</span>
+                    <Star className="h-3.5 w-3.5 fill-[#F2C14E] text-[#F2C14E]" />
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-semibold text-[#F2C14E] num">
+                      {item.voteAverage!.toFixed(1)}
+                    </span>
+                    <span className="font-mono text-xs text-[#9AA5B6]">/ 10</span>
+                  </div>
+                  <div className="mt-1 font-mono text-[11px] text-[#9AA5B6] num">
+                    精确值 {item.voteAverage!.toFixed(3)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Integrated Video-Player Timeline Progress Bar */}
@@ -300,7 +351,7 @@ export default async function MediaDetailPage({ params }: Props) {
       {/* Lower 12-column content grid */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-8">
-          {/* Creator Note card (Danmaku Coral highlight) */}
+          {/* Creator Note card */}
           {item.notes && (
             <section className="rounded-[14px] border border-[#2B3444] border-l-[3px] border-l-[#F27D62] bg-[#141821] p-6">
               <div className="mb-3 flex items-center gap-2">
@@ -318,8 +369,28 @@ export default async function MediaDetailPage({ params }: Props) {
             </section>
           )}
 
-          {/* Cast Section */}
-          <CastSection cast={cast} isLoggedIn={isLoggedIn} />
+          {/* Non-blocking streamed Cast Section */}
+          <Suspense
+            fallback={
+              <div className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-6">
+                <Skeleton className="mb-4 h-6 w-28" />
+                <div className="flex flex-wrap gap-5">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="w-20 space-y-2 text-center">
+                      <Skeleton className="mx-auto h-20 w-20 rounded-full" />
+                      <Skeleton className="mx-auto h-3 w-14" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            }
+          >
+            <CastSectionLoader
+              mediaType={item.mediaType as "movie" | "tv"}
+              tmdbId={item.tmdbId}
+              isLoggedIn={isLoggedIn}
+            />
+          </Suspense>
         </div>
 
         {/* Right sidebar */}
@@ -330,13 +401,13 @@ export default async function MediaDetailPage({ params }: Props) {
               <h2 className="font-display text-base font-semibold text-[#F5F2E9]">
                 评分轨迹
               </h2>
-              <span className="font-mono text-[11px] text-[#9AA5B6]">TMDB</span>
+              <span className="font-mono text-[11px] text-[#9AA5B6]">趋势变化</span>
             </div>
             <RatingTrendChart data={ratingHistoryData} currentRating={item.voteAverage} />
           </section>
 
           {/* Metadata & Tags */}
-          <section className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-5 space-y-4">
+          <section className="space-y-4 rounded-[14px] border border-[#2B3444] bg-[#141821] p-5">
             <h2 className="border-b border-[#2B3444] pb-2.5 font-display text-base font-semibold text-[#F5F2E9]">
               档案信息
             </h2>
