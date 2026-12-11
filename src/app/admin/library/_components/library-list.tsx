@@ -472,7 +472,7 @@ export function LibraryList({
                     className="flex flex-shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-mono text-xs transition-colors hover:bg-accent"
                     title="查看 TMDB 评分历史"
                   >
-                    <Star className="h-3 w-3 fill-ochre text-ochre" />
+                    <Star className="h-3 w-3 fill-[#FFB547] text-[#FFB547]" />
                     <span className="font-medium tabular-nums">{item.voteAverage.toFixed(1)}</span>
                   </button>
                 )}

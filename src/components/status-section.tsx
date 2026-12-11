@@ -5,12 +5,12 @@ import { SortButtons } from "@/components/sort-controls";
 import type { StatusValue } from "@/lib/status";
 
 const statusIcons: Partial<Record<StatusValue, React.ReactNode>> = {
-  airing: <Radio className="h-4 w-4 text-coral" />,
-  upcoming: <CalendarClock className="h-4 w-4 text-focus-teal" />,
-  watching: <Eye className="h-4 w-4 text-night-blue dark:text-[#98B4BE]" />,
-  completed: <CheckCircle className="h-4 w-4 text-sage" />,
-  planned: <Clock className="h-4 w-4 text-ochre" />,
-  on_hold: <Pause className="h-4 w-4 text-muted-foreground" />,
+  airing: <Radio className="h-4 w-4 text-[#F27D62]" />,
+  upcoming: <CalendarClock className="h-4 w-4 text-[#38BDF8]" />,
+  watching: <Eye className="h-4 w-4 text-[#F2C14E]" />,
+  completed: <CheckCircle className="h-4 w-4 text-[#4ADE80]" />,
+  planned: <Clock className="h-4 w-4 text-[#A78BFA]" />,
+  on_hold: <Pause className="h-4 w-4 text-[#9AA5B6]" />,
 };
 
 interface StatusSectionProps {
@@ -30,15 +30,15 @@ export function StatusSection({
 }: StatusSectionProps) {
   return (
     <section>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div className="flex items-baseline gap-2.5">
-          <span className="inline-flex items-center translate-y-0.5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-[#2B3444] bg-[#141821]">
             {statusIcons[status as StatusValue]}
           </span>
-          <h2 className="font-serif text-2xl font-normal tracking-tight sm:text-[28px]">
+          <h2 className="font-display text-2xl font-semibold tracking-tight text-[#F5F2E9]">
             {label}
           </h2>
-          <span className="rounded-[2px] border border-border bg-card px-1.5 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+          <span className="rounded-full border border-[#2B3444] bg-[#1B2230] px-2.5 py-0.5 font-mono text-xs text-[#F2C14E] tabular-nums">
             {total}
           </span>
         </div>

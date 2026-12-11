@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { Settings } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
+import { Suspense } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import { PublicSearch } from "@/components/public-search";
 import { AnimatedBackground } from "@/components/animated-background";
 import { AppIcon } from "@/components/app-icon";
@@ -12,77 +11,76 @@ export default function PublicLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-[#0B0D12] text-[#F5F2E9]">
       <AnimatedBackground />
-      <header className="sticky top-0 z-50 border-b border-border bg-card/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-[60px] max-w-[1440px] items-center justify-between px-5 sm:h-[72px] sm:px-8 lg:px-12">
-          <Link href="/" className="group flex items-center gap-2.5">
-            <AppIcon className="h-7 w-7 shrink-0" />
+      <header className="sticky top-0 z-50 border-b border-[#2B3444] bg-[#0B0D12]/88 backdrop-blur-md">
+        <div className="mx-auto flex h-[64px] max-w-[1500px] items-center justify-between gap-3 px-4 sm:h-[72px] sm:px-6 lg:px-10">
+          <Link href="/" className="group flex shrink-0 items-center gap-2.5">
+            <AppIcon className="h-8 w-8 shrink-0" />
             <div className="flex items-baseline gap-2">
-              <span className="font-serif text-2xl tracking-tight text-foreground transition-colors group-hover:text-coral">
+              <span className="font-display text-xl font-bold tracking-tight text-[#F5F2E9] transition-colors group-hover:text-[#F2C14E]">
                 追剧清单
               </span>
-              <span className="hidden font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:inline">
-                WatchList
+              <span className="hidden rounded-full border border-[#2B3444] bg-[#141821] px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-[#9AA5B6] lg:inline-block">
+                WATCHLIST
               </span>
             </div>
           </Link>
 
-          <div className="flex items-center gap-2 sm:gap-5">
-            <nav className="hidden items-center gap-6 text-sm font-medium sm:flex">
+          <div className="flex flex-1 items-center justify-end gap-2 sm:gap-3">
+            <Suspense fallback={<div className="h-9 w-40 rounded-[10px] bg-[#141821]" />}>
+              <PublicSearch />
+            </Suspense>
+
+            <nav className="hidden items-center gap-1 rounded-full border border-[#2B3444] bg-[#141821] p-1 text-xs font-medium md:flex">
               <Link
                 href="/"
-                className="text-muted-foreground transition-colors hover:text-coral"
+                className="rounded-full px-3.5 py-1.5 text-[#9AA5B6] transition-colors hover:bg-[#1B2230] hover:text-[#F5F2E9]"
               >
                 全部
               </Link>
               <Link
                 href="/?type=tv"
-                className="text-muted-foreground transition-colors hover:text-coral"
+                className="rounded-full px-3.5 py-1.5 text-[#9AA5B6] transition-colors hover:bg-[#1B2230] hover:text-[#F5F2E9]"
               >
                 剧集
               </Link>
               <Link
                 href="/?type=movie"
-                className="text-muted-foreground transition-colors hover:text-coral"
+                className="rounded-full px-3.5 py-1.5 text-[#9AA5B6] transition-colors hover:bg-[#1B2230] hover:text-[#F5F2E9]"
               >
                 电影
               </Link>
             </nav>
-            <div className="hidden h-4 w-px bg-border sm:block" />
-            <PublicSearch />
-            <ThemeToggle />
-            <Button
-              variant="ghost"
-              size="icon"
-              asChild
-              className="h-9 w-9 rounded-full text-muted-foreground hover:bg-mist hover:text-foreground"
-              title="管理后台"
+
+            <Link
+              href="/admin"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#2B3444] bg-[#141821] px-3 text-xs font-medium text-[#F5F2E9] transition-colors hover:border-[#F2C14E]/60 hover:bg-[#1B2230] hover:text-[#F2C14E]"
+              title="管理控制台"
             >
-              <Link href="/admin">
-                <Settings className="h-4 w-4" />
-              </Link>
-            </Button>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">控制台</span>
+            </Link>
           </div>
         </div>
 
-        {/* Mobile nav bar */}
-        <nav className="flex items-center justify-center gap-8 border-t border-border/70 py-2 text-sm font-medium sm:hidden">
+        {/* Mobile quick nav */}
+        <nav className="flex items-center justify-center gap-2 border-t border-[#2B3444]/70 px-4 py-2 text-xs font-medium md:hidden">
           <Link
             href="/"
-            className="text-muted-foreground transition-colors hover:text-coral"
+            className="rounded-full border border-[#2B3444] bg-[#141821] px-3.5 py-1 text-[#9AA5B6] transition-colors hover:text-[#F5F2E9]"
           >
             全部
           </Link>
           <Link
             href="/?type=tv"
-            className="text-muted-foreground transition-colors hover:text-coral"
+            className="rounded-full border border-[#2B3444] bg-[#141821] px-3.5 py-1 text-[#9AA5B6] transition-colors hover:text-[#F5F2E9]"
           >
             剧集
           </Link>
           <Link
             href="/?type=movie"
-            className="text-muted-foreground transition-colors hover:text-coral"
+            className="rounded-full border border-[#2B3444] bg-[#141821] px-3.5 py-1 text-[#9AA5B6] transition-colors hover:text-[#F5F2E9]"
           >
             电影
           </Link>
@@ -91,26 +89,26 @@ export default function PublicLayout({
 
       <main className="flex-1">{children}</main>
 
-      <footer className="relative z-10 border-t border-border/30 bg-night-blue text-[#F3F0E8]">
-        <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-3 px-5 py-7 text-xs sm:flex-row sm:px-8 lg:px-12">
+      <footer className="relative z-10 border-t border-[#2B3444] bg-[#0B0D12]">
+        <div className="mx-auto flex max-w-[1500px] flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-[#9AA5B6] sm:flex-row sm:px-6 lg:px-10">
           <div className="flex items-center gap-2.5">
-            <span className="font-serif text-lg tracking-tight text-[#FFFDF7]">
+            <span className="font-display text-sm font-semibold text-[#F5F2E9]">
               追剧清单
             </span>
-            <span className="text-[#9AA8B0]">·</span>
-            <span className="font-mono text-[11px] text-[#9AA8B0]">
-              &copy; {new Date().getFullYear()} WatchList
+            <span className="text-[#2B3444]">·</span>
+            <span className="font-mono text-[11px]">
+              &copy; {new Date().getFullYear()} 记录每一部好剧
             </span>
           </div>
-          <p className="font-mono text-[11px] text-[#9AA8B0]">
-            Design inspired by{" "}
+          <p className="font-mono text-[11px]">
+            UI by{" "}
             <a
-              href="https://vibefather.ai/templates/movie-rating-community"
+              href="https://vibefather.ai/templates/danmaku-video-platform"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline decoration-[#D7D2C5]/40 underline-offset-4 transition-colors hover:text-[#FFFDF7]"
+              className="text-[#F5F2E9] underline decoration-[#2B3444] underline-offset-4 transition-colors hover:text-[#F2C14E]"
             >
-              VibeFather · Movie Rating Community
+              VibeFather · Danmaku Video Platform
             </a>
           </p>
         </div>

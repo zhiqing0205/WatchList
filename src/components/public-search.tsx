@@ -1,117 +1,82 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { useState, useRef, useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 
 export function PublicSearch() {
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState(searchParams.get("q") || "");
+  const urlQuery = searchParams.get("q") || "";
+  const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync query from URL when params change
-  useEffect(() => {
-    setQuery(searchParams.get("q") || "");
-  }, [searchParams]);
-
-  // Auto-open if there's already a query
-  useEffect(() => {
-    if (searchParams.get("q")) setOpen(true);
-  }, [searchParams]);
+  const value = draft ?? urlQuery;
 
   const navigate = useCallback(
-    (value: string) => {
+    (next: string) => {
       const params = new URLSearchParams(searchParams.toString());
-      if (value.trim()) {
-        params.set("q", value.trim());
+      if (next.trim()) {
+        params.set("q", next.trim());
       } else {
         params.delete("q");
       }
       params.delete("page");
-      // Always navigate to homepage for search
-      router.push(`/?${params.toString()}`);
+      const qs = params.toString();
+      router.push(qs ? `/?${qs}` : "/");
     },
     [router, searchParams]
   );
 
-  const handleChange = (value: string) => {
-    setQuery(value);
+  const handleChange = (next: string) => {
+    setDraft(next);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      navigate(value);
-    }, 400);
+      navigate(next);
+      setDraft(null);
+    }, 380);
   };
 
   const handleClear = () => {
-    setQuery("");
+    setDraft("");
     if (timerRef.current) clearTimeout(timerRef.current);
     navigate("");
+    setDraft(null);
     inputRef.current?.focus();
   };
 
-  const handleToggle = () => {
-    if (open && !query) {
-      setOpen(false);
-    } else {
-      setOpen(true);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      if (query) {
-        handleClear();
-      } else {
-        setOpen(false);
-      }
-    }
-  };
-
-  // Close on blur if empty
-  const handleBlur = () => {
-    if (!query) {
-      setTimeout(() => setOpen(false), 200);
+    if (e.key === "Escape" && value) {
+      handleClear();
+    } else if (e.key === "Enter") {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      navigate(value);
+      setDraft(null);
     }
   };
 
   return (
-    <div className="relative flex items-center">
-      {open ? (
-        <div className="flex items-center gap-1">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(e) => handleChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onBlur={handleBlur}
-              placeholder="搜索片名..."
-              className="h-9 w-36 rounded-[6px] border border-border bg-background pl-8 pr-7 text-sm outline-none transition-all placeholder:text-muted-foreground focus:w-48 focus:border-focus-teal focus:ring-2 focus:ring-focus-teal/20 sm:w-44 sm:focus:w-56"
-            />
-            {query && (
-              <button
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleClear}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
+    <div className="relative flex w-full max-w-[260px] items-center sm:max-w-[320px]">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <input
+        ref={inputRef}
+        value={value}
+        onChange={(e) => handleChange(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder="搜索片名..."
+        aria-label="搜索片名"
+        className="h-9 w-full rounded-[10px] border border-[#2B3444] bg-[#141821] pl-9 pr-8 text-sm text-[#F5F2E9] outline-none transition-colors placeholder:text-[#9AA5B6]/70 focus:border-[#F2C14E] focus:bg-[#1B2230]"
+      />
+      {value && (
         <button
-          onClick={handleToggle}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-mist hover:text-foreground"
-          title="搜索"
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleClear}
+          aria-label="清空搜索"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-[#2B3444] hover:text-foreground"
         >
-          <Search className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       )}
     </div>

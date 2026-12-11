@@ -229,7 +229,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <div className="border-b border-border pb-3">
-        <h1 className="font-serif text-3xl tracking-tight">系统设置</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">系统设置</h1>
       </div>
 
       <Card>

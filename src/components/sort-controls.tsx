@@ -35,17 +35,17 @@ export function SortButtons({ statusKey }: { statusKey?: string } = {}) {
   };
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#2B3444] bg-[#141821] p-1">
       {sortFieldDefs.map(({ field, label }) => {
         const active = currentSort === field;
         return (
           <button
             key={field}
             onClick={() => handleToggle(field)}
-            className={`inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1 font-mono text-xs transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-[7px] px-2.5 py-1 font-mono text-xs transition-colors ${
               active
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-transparent text-muted-foreground hover:border-border hover:bg-mist hover:text-foreground"
+                ? "bg-[#F2C14E] font-semibold text-[#0B0D12]"
+                : "text-[#9AA5B6] hover:bg-[#1B2230] hover:text-[#F5F2E9]"
             }`}
           >
             {label}

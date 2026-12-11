@@ -30,10 +30,10 @@ export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: bool
   }
 
   return (
-    <div className="rounded-[10px] border border-border bg-card p-4">
+    <div className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-4">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+          <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#9AA5B6]">
             类型
           </span>
           {typeFilters.map((filter) => {
@@ -43,10 +43,10 @@ export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: bool
                 key={filter.value}
                 href={buildUrl("type", filter.value)}
                 className={cn(
-                  "inline-flex items-center rounded-[6px] border px-3 py-1 text-xs font-medium transition-colors",
+                  "inline-flex items-center rounded-full border px-3.5 py-1 text-xs font-medium transition-colors",
                   active
-                    ? "border-coral bg-coral text-[#FFFDF7]"
-                    : "border-border bg-background/60 text-foreground hover:bg-mist"
+                    ? "border-[#F2C14E] bg-[#F2C14E] font-semibold text-[#0B0D12]"
+                    : "border-[#2B3444] bg-[#1B2230] text-[#9AA5B6] hover:border-[#F2C14E]/40 hover:text-[#F5F2E9]"
                 )}
               >
                 {filter.label}
@@ -56,8 +56,8 @@ export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: bool
         </div>
 
         {!hideStatus && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-            <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#2B3444]/70 pt-3">
+            <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#9AA5B6]">
               状态
             </span>
             {FILTER_STATUS_OPTIONS.map((filter) => {
@@ -67,10 +67,10 @@ export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: bool
                   key={filter.value}
                   href={buildUrl("status", filter.value)}
                   className={cn(
-                    "inline-flex items-center rounded-[6px] border px-3 py-1 text-xs font-medium transition-colors",
+                    "inline-flex items-center rounded-full border px-3.5 py-1 text-xs font-medium transition-colors",
                     active
-                      ? "border-coral bg-coral text-[#FFFDF7]"
-                      : "border-border bg-background/60 text-foreground hover:bg-mist"
+                      ? "border-[#F2C14E] bg-[#F2C14E] font-semibold text-[#0B0D12]"
+                      : "border-[#2B3444] bg-[#1B2230] text-[#9AA5B6] hover:border-[#F2C14E]/40 hover:text-[#F5F2E9]"
                   )}
                 >
                   {filter.label}
@@ -81,15 +81,15 @@ export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: bool
         )}
 
         {tags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
-            <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[#2B3444]/70 pt-3">
+            <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#9AA5B6]">
               标签
             </span>
             {tags.map((tag) => (
               <Link
                 key={tag.id}
                 href={`/tags/${tag.slug}`}
-                className="inline-flex items-center gap-1.5 rounded-[2px] border border-border bg-background/50 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-coral/60 hover:bg-mist hover:text-foreground"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#2B3444] bg-[#1B2230]/80 px-2.5 py-0.5 text-xs text-[#9AA5B6] transition-colors hover:border-[#F27D62]/60 hover:bg-[#1B2230] hover:text-[#F5F2E9]"
               >
                 {tag.color && (
                   <span

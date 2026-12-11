@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
-  LayoutDashboard,
+  LayoutGrid,
   Library,
   Settings,
   LogOut,
@@ -17,16 +17,31 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { AppIcon } from "@/components/app-icon";
+import { AdminPulseIcon } from "@/components/app-icon";
 
-const navItems = [
-  { href: "/admin", label: "仪表盘", icon: LayoutDashboard },
+const monitorNav = [
+  { href: "/admin", label: "仪表盘", icon: LayoutGrid },
   { href: "/admin/library", label: "影视管理", icon: Library },
   { href: "/admin/library/ratings", label: "评分历史", icon: History },
+];
+
+const systemNav = [
   { href: "/admin/logs", label: "系统日志", icon: ScrollText },
   { href: "/admin/settings", label: "系统设置", icon: Settings },
 ];
+
+function isNavActive(pathname: string, href: string) {
+  if (href === "/admin") return pathname === "/admin";
+  if (href === "/admin/library") {
+    return (
+      pathname === "/admin/library" ||
+      (pathname.startsWith("/admin/library/") &&
+        !pathname.startsWith("/admin/library/tags") &&
+        !pathname.startsWith("/admin/library/ratings"))
+    );
+  }
+  return pathname.startsWith(href);
+}
 
 export default function AdminLayout({
   children,
@@ -36,57 +51,84 @@ export default function AdminLayout({
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const renderNavSection = (
+    title: string,
+    items: typeof monitorNav,
+    onNavigate?: () => void
+  ) => (
+    <div className="space-y-1">
+      <div className="px-3 pb-1 font-mono text-[11px] uppercase tracking-[0.08em] text-[#5A6675]">
+        {title}
+      </div>
+      {items.map((item) => {
+        const active = isNavActive(pathname, item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={cn(
+              "relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-sm font-medium transition-colors",
+              active
+                ? "bg-[#161D26] text-[#E6EDF3]"
+                : "text-[#8B98A8] hover:bg-[#161D26]/70 hover:text-[#E6EDF3]"
+            )}
+          >
+            {active && (
+              <span className="absolute left-0 top-1/2 h-[18px] w-[2px] -translate-y-1/2 rounded-r bg-[#C6FF3D]" />
+            )}
+            <item.icon
+              className={cn(
+                "h-[18px] w-[18px]",
+                active ? "text-[#C6FF3D]" : "text-[#8B98A8]"
+              )}
+              strokeWidth={1.75}
+            />
+            <span>{item.label}</span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <div className="flex h-screen overflow-hidden">
-      {/* Desktop sidebar */}
-      <aside className="hidden w-64 flex-shrink-0 border-r border-border bg-sidebar md:flex md:flex-col">
-        <div className="flex h-16 items-center gap-2.5 border-b border-border px-4 flex-shrink-0">
-          <AppIcon className="h-6 w-6" />
-          <span className="font-serif text-xl tracking-tight">追剧清单</span>
-          <span className="ml-auto rounded-[2px] border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-            ADMIN
-          </span>
+    <div className="admin-theme flex h-screen overflow-hidden bg-[#0B0F14] text-[#E6EDF3]">
+      {/* Desktop sidebar (248px Home Energy style) */}
+      <aside className="hidden w-[248px] shrink-0 border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 md:flex md:flex-col md:justify-between">
+        <div className="space-y-6">
+          <div className="flex items-center gap-2.5 px-2">
+            <AdminPulseIcon className="h-7 w-7 shrink-0" />
+            <span className="font-display text-lg font-semibold tracking-tight text-[#E6EDF3]">
+              WatchList
+            </span>
+            <span className="ml-auto rounded-full border border-[#1F2833] bg-[#11161D] px-2 py-0.5 font-mono text-[10px] text-[#C6FF3D]">
+              PRO
+            </span>
+          </div>
+
+          <nav className="space-y-5">
+            {renderNavSection("Monitor", monitorNav)}
+            {renderNavSection("System", systemNav)}
+          </nav>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {navItems.map((item) => {
-            const isActive =
-              item.href === "/admin"
-                ? pathname === "/admin"
-                : item.href === "/admin/library"
-                  ? pathname === "/admin/library" || (pathname.startsWith("/admin/library/") && !pathname.startsWith("/admin/library/tags") && !pathname.startsWith("/admin/library/ratings"))
-                  : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 rounded-[6px] px-3 py-2 text-sm font-medium transition-colors",
-                  isActive
-                    ? "bg-coral text-[#FFFDF7]"
-                    : "text-muted-foreground hover:bg-mist hover:text-foreground"
-                )}
-              >
-                <item.icon className="h-4 w-4" />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="border-t p-3 flex-shrink-0">
-          <div className="flex items-center justify-between px-3 py-1">
-            <span className="text-xs text-muted-foreground">主题</span>
-            <ThemeToggle />
+
+        {/* Bottom status & actions card */}
+        <div className="space-y-2 rounded-[14px] border border-[#1F2833] bg-[#11161D] p-3">
+          <div className="flex items-center gap-2 px-1.5 py-1 text-xs text-[#8B98A8]">
+            <span className="h-2 w-2 rounded-full bg-[#C6FF3D] animate-pulse-ring" />
+            <span className="font-mono text-[11px]">系统运行中</span>
           </div>
           <Link
             href="/"
-            className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            className="flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-xs font-medium text-[#8B98A8] transition-colors hover:bg-[#161D26] hover:text-[#E6EDF3]"
           >
-            <ExternalLink className="h-4 w-4" />
-            前台首页
+            <ExternalLink className="h-4 w-4 text-[#C6FF3D]" />
+            查看前台站点
           </Link>
           <Button
             variant="ghost"
-            className="w-full justify-start gap-3 px-3 text-muted-foreground"
+            size="sm"
+            className="h-9 w-full justify-start gap-2.5 rounded-[10px] px-2.5 text-xs text-[#8B98A8] hover:bg-[#161D26] hover:text-[#FFB547]"
             onClick={() => signOut({ callbackUrl: "/login" })}
           >
             <LogOut className="h-4 w-4" />
@@ -95,10 +137,10 @@ export default function AdminLayout({
         </div>
       </aside>
 
-      {/* Mobile menu overlay */}
+      {/* Mobile overlay */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs md:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
@@ -106,64 +148,44 @@ export default function AdminLayout({
       {/* Mobile slide-out menu */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 border-r border-border bg-sidebar transition-transform duration-200 md:hidden",
+          "fixed inset-y-0 left-0 z-50 flex w-64 flex-col justify-between border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 transition-transform duration-200 md:hidden",
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b border-border px-4">
-          <div className="flex items-center gap-2">
-            <AppIcon className="h-6 w-6" />
-            <span className="font-serif text-lg">追剧清单</span>
+        <div className="space-y-6">
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-2.5">
+              <AdminPulseIcon className="h-7 w-7" />
+              <span className="font-display text-lg font-semibold text-[#E6EDF3]">
+                WatchList
+              </span>
+            </div>
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-[10px] p-1.5 text-[#8B98A8] hover:bg-[#161D26]"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            onClick={() => setMobileMenuOpen(false)}
-            className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-mist"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <nav className="space-y-5">
+            {renderNavSection("Monitor", monitorNav, () => setMobileMenuOpen(false))}
+            {renderNavSection("System", systemNav, () => setMobileMenuOpen(false))}
+          </nav>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {navItems.map((item) => {
-            const isActive =
-              item.href === "/admin"
-                ? pathname === "/admin"
-                : item.href === "/admin/library"
-                  ? pathname === "/admin/library" || (pathname.startsWith("/admin/library/") && !pathname.startsWith("/admin/library/tags") && !pathname.startsWith("/admin/library/ratings"))
-                  : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className={cn(
-                  "flex items-center gap-3 rounded-[6px] px-3 py-2.5 text-sm font-medium transition-colors",
-                  isActive
-                    ? "bg-coral text-[#FFFDF7]"
-                    : "text-muted-foreground hover:bg-mist hover:text-foreground"
-                )}
-              >
-                <item.icon className="h-4 w-4" />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="border-t p-3">
-          <div className="flex items-center justify-between px-3 py-1">
-            <span className="text-xs text-muted-foreground">主题</span>
-            <ThemeToggle />
-          </div>
+
+        <div className="space-y-1.5 border-t border-[#1F2833] pt-3">
           <Link
             href="/"
             onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            className="flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-xs text-[#8B98A8] hover:bg-[#161D26] hover:text-[#E6EDF3]"
           >
-            <ExternalLink className="h-4 w-4" />
-            前台首页
+            <ExternalLink className="h-4 w-4 text-[#C6FF3D]" />
+            查看前台站点
           </Link>
           <Button
             variant="ghost"
-            className="w-full justify-start gap-3 px-3 text-muted-foreground"
+            size="sm"
+            className="h-9 w-full justify-start gap-2.5 rounded-[10px] px-2.5 text-xs text-[#8B98A8] hover:bg-[#161D26] hover:text-[#FFB547]"
             onClick={() => signOut({ callbackUrl: "/login" })}
           >
             <LogOut className="h-4 w-4" />
@@ -174,17 +196,27 @@ export default function AdminLayout({
 
       {/* Main content */}
       <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Mobile header */}
-        <header className="flex h-14 items-center gap-3 border-b px-4 flex-shrink-0 md:hidden">
-          <button
-            onClick={() => setMobileMenuOpen(true)}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <span className="font-semibold">追剧清单</span>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#1F2833] bg-[#0B0F14]/90 px-4 backdrop-blur-md md:hidden">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-[10px] p-1.5 text-[#8B98A8] hover:bg-[#161D26]"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <AdminPulseIcon className="h-6 w-6" />
+            <span className="font-display text-base font-semibold text-[#E6EDF3]">
+              WatchList
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1F2833] bg-[#11161D] px-2.5 py-1 font-mono text-[10px] text-[#C6FF3D]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#C6FF3D]" />
+            LIVE
+          </span>
         </header>
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+          {children}
+        </main>
       </div>
     </div>
   );

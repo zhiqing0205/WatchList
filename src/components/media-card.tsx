@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, createContext, useContext } from "react";
+import { useState, useCallback, useRef, useLayoutEffect, createContext, useContext } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -29,7 +29,6 @@ export type MediaCardItem = MediaItem & {
   movieProgress?: MovieProgressInfo | null;
 };
 
-// Context for grid-level hover
 const GridHoverContext = createContext<{
   hoveredId: number | null;
   onHoverStart: (id: number, el: HTMLElement) => void;
@@ -40,11 +39,9 @@ function computeWatchPercent(item: MediaCardItem): number {
   if (item.mediaType === "movie") {
     return item.movieProgress?.watched ? 100 : 0;
   }
-
   if (item.mediaType === "tv" && item.tvProgress) {
     return computeTvWatchedInfo(item.tvProgress).progressPercent;
   }
-
   return 0;
 }
 
@@ -61,10 +58,7 @@ function getTvStats(tvProgress: TvProgressInfo | null | undefined) {
   return { totalSeasons, totalEpisodes };
 }
 
-// Shared duration for zoom + fade (ms)
-const ZOOM_DURATION = 480;
-
-type AnimPhase = "idle" | "zooming" | "sweep-ready" | "sweeping";
+const PREVIEW_DELAY = 380;
 
 export function MediaCard({
   item,
@@ -74,10 +68,6 @@ export function MediaCard({
   showDoubanRating?: boolean;
 }) {
   const watchPercent = computeWatchPercent(item);
-  const isFullColor =
-    item.status === "airing" ||
-    item.status === "planned" ||
-    item.status === "upcoming";
   const tvStats =
     item.mediaType === "tv" ? getTvStats(item.tvProgress) : null;
   const tmdbRating =
@@ -94,74 +84,16 @@ export function MediaCard({
   const isHovered = hoveredId === item.id;
 
   const cardRef = useRef<HTMLAnchorElement>(null);
-  const [phase, setPhase] = useState<AnimPhase>("idle");
-  const [hovered, setHovered] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleMouseEnter = useCallback(() => {
-    setHovered(true);
-    setPhase("zooming");
-    timerRef.current = setTimeout(() => {
-      setPhase("sweep-ready");
-    }, ZOOM_DURATION);
-
     if (cardRef.current) {
       onHoverStart(item.id, cardRef.current);
     }
   }, [item.id, onHoverStart]);
 
   const handleMouseLeave = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setHovered(false);
-    setPhase("idle");
     onHoverEnd();
   }, [onHoverEnd]);
-
-  // When React renders "sweep-ready", schedule the actual sweep on next frame
-  useEffect(() => {
-    if (phase !== "sweep-ready") return;
-    const raf = requestAnimationFrame(() => {
-      setPhase("sweeping");
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [phase]);
-
-  const imageScale = hovered ? "scale(1.04)" : "scale(1)";
-  const transitionTiming = `${ZOOM_DURATION}ms ease-in-out`;
-
-  // Color layer styles per phase
-  const colorStyle = ((): React.CSSProperties => {
-    if (phase === "idle") {
-      return {
-        clipPath: `inset(0 ${100 - watchPercent}% 0 0)`,
-        opacity: 1,
-        transition: `opacity 0.25s ease-out, clip-path 0.25s ease-out, transform ${transitionTiming}`,
-        transform: imageScale,
-      };
-    }
-    if (phase === "zooming") {
-      return {
-        clipPath: `inset(0 ${100 - watchPercent}% 0 0)`,
-        opacity: 0,
-        transition: `opacity ${transitionTiming}, transform ${transitionTiming}`,
-        transform: imageScale,
-      };
-    }
-    if (phase === "sweep-ready") {
-      return {
-        clipPath: "inset(0 100% 0 0)",
-        opacity: 0,
-        transition: "none",
-        transform: imageScale,
-      };
-    }
-    return {
-      clipPath: `inset(0 ${100 - watchPercent}% 0 0)`,
-      opacity: 1,
-      transition: `opacity 0.2s ease-out, clip-path ${transitionTiming}, transform ${transitionTiming}`,
-      transform: imageScale,
-    };
-  })();
 
   const isPinned = (item.sortOrder || 0) > 0;
 
@@ -169,10 +101,10 @@ export function MediaCard({
     <Link
       ref={cardRef}
       href={`/${item.id}`}
-      className={`group flex flex-col rounded-[10px] border bg-card p-2.5 transition-all duration-200 hover:-translate-y-[3px] ${
+      className={`group flex flex-col overflow-hidden rounded-[18px] border bg-[#141821] transition-all duration-200 hover:-translate-y-1 hover:bg-[#1B2230] ${
         isPinned
-          ? "border-coral/60 hover:border-coral"
-          : "border-border hover:border-coral/60"
+          ? "border-[#F2C14E]/60 hover:border-[#F2C14E]"
+          : "border-[#2B3444] hover:border-[#F2C14E]/60"
       }`}
       style={{
         position: "relative",
@@ -181,109 +113,109 @@ export function MediaCard({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
-      <div className="relative aspect-[2/3] overflow-hidden rounded-[6px] bg-muted">
-        {/* Grayscale base layer */}
+      {/* Full-color poster artwork */}
+      <div className="relative aspect-[2/3] overflow-hidden bg-[#1B2230]">
         <Image
           src={getImageUrl(item.posterPath)}
           alt={item.title}
           fill
-          className={`object-cover ${isFullColor ? "" : "grayscale"}`}
-          style={{
-            transform: imageScale,
-            transition: `transform ${transitionTiming}`,
-          }}
+          className="object-cover transition-transform duration-200 group-hover:scale-[1.03]"
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
         />
-        {/* Color layer - opacity fade + clip sweep */}
-        {!isFullColor && (
-          <Image
-            src={getImageUrl(item.posterPath)}
-            alt=""
-            fill
-            className="object-cover"
-            style={colorStyle}
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-            aria-hidden
-          />
-        )}
 
-        {/* Subtle edge gradients for badge legibility */}
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#17262E]/75 via-[#17262E]/25 to-transparent" />
-        <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-[#17262E]/55 to-transparent" />
+        {/* Edge gradients for crisp badge legibility */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#0B0D12]/75 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0B0D12]/85 via-[#0B0D12]/35 to-transparent" />
 
-        {/* Top left: status badge */}
-        <div className="absolute left-2 top-2 flex items-center gap-1">
+        {/* Top left: status pill + pin dot */}
+        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
           <Badge
             variant="secondary"
-            className={`${STATUS_BADGE_COLORS[item.status as keyof typeof STATUS_BADGE_COLORS]} rounded-[2px] border-0 px-1.5 py-0 text-[10px] font-medium text-[#FFFDF7]`}
+            className={`${STATUS_BADGE_COLORS[item.status as keyof typeof STATUS_BADGE_COLORS]} rounded-full border-0 px-2 py-0.5 text-[10px] font-semibold`}
           >
             {STATUS_LABELS[item.status as keyof typeof STATUS_LABELS]}
           </Badge>
           {isPinned && (
             <span
-              className="inline-block h-2 w-2 rounded-full bg-coral ring-2 ring-[#FFFDF7]/80"
+              className="h-2 w-2 rounded-full bg-[#F2C14E] ring-2 ring-[#0B0D12]"
               title="置顶"
             />
           )}
         </div>
 
-        {/* Top right: Douban & TMDB ratings (both displayed when available, never personal rating) */}
+        {/* Top right: Dual ratings (Douban + TMDB, never personal rating) */}
         {(doubanRating !== null || tmdbRating !== null) && (
-          <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
+          <div className="absolute right-2.5 top-2.5 flex flex-col items-end gap-1">
             {doubanRating !== null && (
               <span
-                className="inline-flex items-center gap-1 rounded-[2px] border border-[#4CAF72]/45 bg-[#10261A]/88 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-[#7EE6A8] tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full border border-[#4ADE80]/45 bg-[#0B0D12]/85 px-2 py-0.5 font-mono text-[11px] font-medium leading-none text-[#4ADE80] backdrop-blur-sm num"
                 title="豆瓣评分"
               >
-                <span className="text-[9px] font-sans opacity-90">豆</span>
+                <span className="font-sans text-[9px] font-semibold">豆</span>
                 {doubanRating.toFixed(1)}
               </span>
             )}
             {tmdbRating !== null && (
               <span
-                className="inline-flex items-center gap-1 rounded-[2px] border border-[#D49A3A]/45 bg-[#17262E]/88 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-[#F0C368] tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full border border-[#F2C14E]/45 bg-[#0B0D12]/85 px-2 py-0.5 font-mono text-[11px] font-medium leading-none text-[#F2C14E] backdrop-blur-sm num"
                 title="TMDB 评分"
               >
-                <Star className="h-2.5 w-2.5 fill-[#D49A3A] text-[#D49A3A]" />
+                <Star className="h-2.5 w-2.5 fill-[#F2C14E] text-[#F2C14E]" />
                 {tmdbRating.toFixed(1)}
               </span>
             )}
           </div>
         )}
 
-        {/* Bottom overlay inside poster: episode / watch progress */}
-        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[10px] font-mono text-[#F3F0E8]/90">
-          <span>{countryName || (item.mediaType === "tv" ? "TV" : "FILM")}</span>
-          {item.mediaType === "tv" && item.tvProgress && (item.tvProgress.currentEpisode || 0) > 0 ? (
-            <span className="rounded-[2px] bg-[#17262E]/80 px-1.5 py-0.5 text-[#F0C368]">
+        {/* Bottom overlay: country & seasons */}
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between font-mono text-[10px] text-[#F5F2E9]/90">
+          <span className="rounded-full bg-[#0B0D12]/70 px-2 py-0.5 backdrop-blur-sm">
+            {countryName || (item.mediaType === "tv" ? "TV" : "MOVIE")}
+          </span>
+          {item.playUrl && (
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#F2C14E] text-[#0B0D12] opacity-90 transition-transform group-hover:scale-110">
+              <Play className="h-2.5 w-2.5 fill-current" />
+            </span>
+          )}
+        </div>
+
+        {/* Video-player timeline progress bar along bottom edge of poster */}
+        {watchPercent > 0 && (
+          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-[#2B3444]/80">
+            <div
+              className="h-full bg-[#F2C14E] shadow-[0_0_8px_rgba(242,193,78,0.85)] transition-all"
+              style={{ width: `${watchPercent}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Card Footer */}
+      <div className="flex flex-1 flex-col justify-between gap-1.5 p-3.5">
+        <h3 className="line-clamp-1 font-display text-[15px] font-semibold leading-snug text-[#F5F2E9] transition-colors group-hover:text-[#F2C14E]">
+          {item.title}
+        </h3>
+        <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#9AA5B6] num">
+          <span className="truncate">
+            {item.mediaType === "tv" ? "剧集" : "电影"}
+            {item.releaseDate ? ` · ${item.releaseDate.substring(0, 4)}` : " · 待定"}
+          </span>
+          {item.mediaType === "tv" &&
+          item.tvProgress &&
+          (item.tvProgress.currentEpisode || 0) > 0 ? (
+            <span className="shrink-0 rounded-full bg-[#F27D62]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#F27D62]">
               S{String(item.tvProgress.currentSeason).padStart(2, "0")}E
               {String(item.tvProgress.currentEpisode).padStart(2, "0")}
             </span>
           ) : tvStats && tvStats.totalEpisodes > 0 ? (
-            <span className="rounded-[2px] bg-[#17262E]/75 px-1.5 py-0.5">
+            <span className="shrink-0 text-[10px]">
               {tvStats.totalSeasons}季·{tvStats.totalEpisodes}集
             </span>
           ) : item.movieProgress?.watched ? (
-            <span className="rounded-[2px] bg-[#65755F]/90 px-1.5 py-0.5 text-[#FFFDF7]">
+            <span className="shrink-0 rounded-full bg-[#4ADE80]/15 px-1.5 py-0.5 text-[10px] text-[#4ADE80]">
               已看
             </span>
           ) : null}
-        </div>
-      </div>
-
-      {/* Editorial caption below poster */}
-      <div className="mt-2.5 flex flex-col gap-1 px-0.5">
-        <h3 className="line-clamp-1 font-serif text-[15px] font-normal leading-snug text-foreground transition-colors duration-150 group-hover:text-coral">
-          {item.title}
-        </h3>
-        <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground tabular-nums">
-          <span>
-            {item.mediaType === "tv" ? "剧集" : "电影"}
-            {item.releaseDate ? ` · ${item.releaseDate.substring(0, 4)}` : " · 待定"}
-          </span>
-          {item.doubanUrl && showDoubanRating && (
-            <span className="text-[10px] text-douban">豆瓣</span>
-          )}
         </div>
       </div>
     </Link>
@@ -302,7 +234,6 @@ function PreviewPopup({
   showDoubanRating?: boolean;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const genres: string[] = item.genres ? JSON.parse(item.genres) : [];
   const tvStats = item.mediaType === "tv" ? getTvStats(item.tvProgress) : null;
   const countryName = getCountryName(item.originCountry);
@@ -314,7 +245,7 @@ function PreviewPopup({
       : null;
   const doubanVotesText = formatDoubanVotes(item.doubanVotes);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const popup = popupRef.current;
     if (!popup) return;
 
@@ -322,11 +253,9 @@ function PreviewPopup({
     const ph = popup.offsetHeight;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const gap = 12;
+    const gap = 14;
 
     let left: number;
-    let top: number;
-
     if (anchorRect.right + gap + pw < vw) {
       left = anchorRect.right + gap;
     } else if (anchorRect.left - gap - pw > 0) {
@@ -335,133 +264,145 @@ function PreviewPopup({
       left = Math.max(8, (vw - pw) / 2);
     }
 
-    top = anchorRect.top + anchorRect.height / 2 - ph / 2;
-    if (top < 8) top = 8;
-    if (top + ph > vh - 8) top = vh - 8 - ph;
+    let top = anchorRect.top + anchorRect.height / 2 - ph / 2;
+    if (top < 12) top = 12;
+    if (top + ph > vh - 12) top = vh - 12 - ph;
 
-    setPos({ top, left });
+    popup.style.top = `${top}px`;
+    popup.style.left = `${left}px`;
+    popup.style.opacity = "1";
   }, [anchorRect]);
 
   return createPortal(
     <div
       ref={popupRef}
-      className="fixed z-[102] w-80 max-w-[40vw] rounded-[10px] border border-border bg-card p-5 shadow-xl"
+      className="fixed z-[102] w-[336px] max-w-[42vw] overflow-hidden rounded-[14px] border border-[#2B3444] bg-[#1B2230] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
       style={{
-        top: pos?.top ?? -9999,
-        left: pos?.left ?? -9999,
-        maxHeight: "calc(100vh - 32px)",
-        opacity: pos ? 1 : 0,
-        transition: "opacity 0.16s ease",
+        top: -9999,
+        left: -9999,
+        maxHeight: "calc(100vh - 24px)",
+        opacity: 0,
+        transition: "opacity 160ms ease",
         pointerEvents: "none",
-        overflow: "hidden",
       }}
     >
-      {/* Title */}
-      <h3 className="font-serif text-xl font-normal leading-tight text-foreground">
-        {item.title}
-      </h3>
-      {item.originalTitle && item.originalTitle !== item.title && (
-        <p className="mt-0.5 text-xs text-muted-foreground">{item.originalTitle}</p>
-      )}
-
-      {/* Meta */}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-        <span>{item.mediaType === "tv" ? "剧集" : "电影"}</span>
-        <span className="text-border">·</span>
-        <span>{item.releaseDate || "播出时间未定"}</span>
-        {countryName && (
-          <>
-            <span className="text-border">·</span>
-            <span>{countryName}</span>
-          </>
-        )}
-      </div>
-
-      {/* Genres */}
-      {genres.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-1">
-          {genres.slice(0, 4).map((g) => (
-            <Badge
-              key={g}
-              variant="outline"
-              className="rounded-[2px] border-border px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
-            >
-              {g}
-            </Badge>
-          ))}
+      {/* Mini widescreen still preview */}
+      {item.backdropPath && (
+        <div className="relative h-28 w-full overflow-hidden bg-[#141821]">
+          <Image
+            src={getImageUrl(item.backdropPath, "w780")}
+            alt=""
+            fill
+            className="object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1B2230] via-[#1B2230]/40 to-transparent" />
         </div>
       )}
 
-      {/* Dual Ratings (Douban + TMDB) + Progress */}
-      <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-border/70 pt-3">
-        {doubanRating !== null && (
-          <div className="inline-flex items-center gap-1.5 rounded-[4px] border border-douban/30 bg-douban/10 px-2 py-1">
-            <span className="text-[11px] font-medium text-douban">豆瓣</span>
-            <span className="font-mono text-sm font-medium text-douban tabular-nums">
-              {doubanRating.toFixed(1)}
-            </span>
-            {doubanVotesText && (
-              <span className="font-mono text-[10px] text-muted-foreground">
-                ({doubanVotesText})
-              </span>
+      <div className="p-4">
+        <h3 className="font-display text-lg font-bold leading-tight text-[#F5F2E9]">
+          {item.title}
+        </h3>
+        {item.originalTitle && item.originalTitle !== item.title && (
+          <p className="mt-0.5 text-xs text-[#9AA5B6]">{item.originalTitle}</p>
+        )}
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#9AA5B6]">
+          <span>{item.mediaType === "tv" ? "剧集" : "电影"}</span>
+          <span className="text-[#2B3444]">·</span>
+          <span>{item.releaseDate || "播出时间未定"}</span>
+          {countryName && (
+            <>
+              <span className="text-[#2B3444]">·</span>
+              <span>{countryName}</span>
+            </>
+          )}
+        </div>
+
+        {genres.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            {genres.slice(0, 4).map((g) => (
+              <Badge
+                key={g}
+                variant="outline"
+                className="rounded-full border-[#2B3444] bg-[#141821] px-2 py-0 text-[10px] font-normal text-[#9AA5B6]"
+              >
+                {g}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {/* Dual Ratings (Douban + TMDB, never personal rating) */}
+        {(doubanRating !== null || tmdbRating !== null) && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#2B3444] pt-3">
+            {doubanRating !== null && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#4ADE80]/35 bg-[#4ADE80]/10 px-2.5 py-1">
+                <span className="text-[11px] font-medium text-[#4ADE80]">豆瓣</span>
+                <span className="font-mono text-xs font-semibold text-[#4ADE80] num">
+                  {doubanRating.toFixed(1)}
+                </span>
+                {doubanVotesText && (
+                  <span className="font-mono text-[10px] text-[#9AA5B6]">
+                    {doubanVotesText}
+                  </span>
+                )}
+              </div>
+            )}
+            {tmdbRating !== null && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#F2C14E]/35 bg-[#F2C14E]/10 px-2.5 py-1">
+                <Star className="h-3 w-3 fill-[#F2C14E] text-[#F2C14E]" />
+                <span className="text-[11px] text-[#9AA5B6]">TMDB</span>
+                <span className="font-mono text-xs font-semibold text-[#F2C14E] num">
+                  {tmdbRating.toFixed(1)}
+                </span>
+              </div>
             )}
           </div>
         )}
-        {tmdbRating !== null && (
-          <div className="inline-flex items-center gap-1.5 rounded-[4px] border border-ochre/35 bg-ochre/10 px-2 py-1">
-            <Star className="h-3.5 w-3.5 fill-ochre text-ochre" />
-            <span className="text-[11px] text-muted-foreground">TMDB</span>
-            <span className="font-mono text-sm font-medium text-foreground tabular-nums">
-              {tmdbRating.toFixed(1)}
-            </span>
+
+        {(tvStats || item.movieProgress?.watched) && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-xs text-[#9AA5B6]">
+            {tvStats && tvStats.totalEpisodes > 0 && (
+              <span>
+                {tvStats.totalSeasons}季 {tvStats.totalEpisodes}集
+              </span>
+            )}
+            {item.tvProgress && (item.tvProgress.currentEpisode || 0) > 0 && (
+              <span className="rounded-full bg-[#F27D62]/15 px-2 py-0.5 text-[#F27D62]">
+                S{String(item.tvProgress.currentSeason).padStart(2, "0")}
+                E{String(item.tvProgress.currentEpisode).padStart(2, "0")}
+              </span>
+            )}
+            {item.movieProgress?.watched && (
+              <span className="text-[#4ADE80]">已观看</span>
+            )}
+          </div>
+        )}
+
+        {item.overview && (
+          <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-[#9AA5B6]">
+            {item.overview}
+          </p>
+        )}
+
+        {(item.playUrl || (showDoubanRating && item.doubanUrl)) && (
+          <div className="mt-3 flex items-center gap-3 text-xs">
+            {item.playUrl && (
+              <div className="flex items-center gap-1 text-[#F2C14E]">
+                <Play className="h-3 w-3" />
+                <span>可播放</span>
+              </div>
+            )}
+            {showDoubanRating && item.doubanUrl && (
+              <div className="flex items-center gap-1 text-[#4ADE80]">
+                <ExternalLink className="h-3 w-3" />
+                <span>已关联豆瓣</span>
+              </div>
+            )}
           </div>
         )}
       </div>
-
-      {/* Watch progress */}
-      {(tvStats || item.movieProgress?.watched) && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
-          {tvStats && tvStats.totalEpisodes > 0 && (
-            <span>
-              {tvStats.totalSeasons}季 {tvStats.totalEpisodes}集
-            </span>
-          )}
-          {item.tvProgress && (item.tvProgress.currentEpisode || 0) > 0 && (
-            <span className="rounded-[2px] bg-mist px-1.5 py-0.5 text-coral">
-              S{String(item.tvProgress.currentSeason).padStart(2, "0")}
-              E{String(item.tvProgress.currentEpisode).padStart(2, "0")}
-            </span>
-          )}
-          {item.movieProgress?.watched && (
-            <span className="text-sage">已观看</span>
-          )}
-        </div>
-      )}
-
-      {/* Overview */}
-      {item.overview && (
-        <p className="mt-2.5 line-clamp-4 text-xs leading-relaxed text-muted-foreground">
-          {item.overview}
-        </p>
-      )}
-
-      {/* Hints */}
-      {(item.playUrl || (showDoubanRating && item.doubanUrl)) && (
-        <div className="mt-3 flex items-center gap-3 text-xs">
-          {item.playUrl && (
-            <div className="flex items-center gap-1 text-coral">
-              <Play className="h-3 w-3" />
-              <span>可播放</span>
-            </div>
-          )}
-          {showDoubanRating && item.doubanUrl && (
-            <div className="flex items-center gap-1 text-douban">
-              <ExternalLink className="h-3 w-3" />
-              <span>已关联豆瓣</span>
-            </div>
-          )}
-        </div>
-      )}
     </div>,
     document.body
   );
@@ -485,7 +426,6 @@ export function MediaGrid({
   const gridRef = useRef<HTMLDivElement>(null);
   const [hasOverflow, setHasOverflow] = useState(false);
 
-  // Hover preview state
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [hoveredRect, setHoveredRect] = useState<DOMRect | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -501,7 +441,7 @@ export function MediaGrid({
     previewTimerRef.current = setTimeout(() => {
       setHoveredRect(el.getBoundingClientRect());
       setShowPreview(true);
-    }, ZOOM_DURATION);
+    }, PREVIEW_DELAY);
   }, []);
 
   const handleHoverEnd = useCallback(() => {
@@ -510,7 +450,7 @@ export function MediaGrid({
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!maxRows || !gridRef.current) return;
 
     const check = () => {
@@ -535,8 +475,8 @@ export function MediaGrid({
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-border bg-card/50 py-20 text-muted-foreground">
-        <p className="font-serif text-xl text-foreground">暂无影视内容</p>
+      <div className="flex flex-col items-center justify-center rounded-[18px] border border-dashed border-[#2B3444] bg-[#141821]/60 py-20 text-[#9AA5B6]">
+        <p className="font-display text-lg font-semibold text-[#F5F2E9]">暂无影视内容</p>
         <p className="mt-1 text-sm">稍后再来看看吧</p>
       </div>
     );
@@ -548,7 +488,7 @@ export function MediaGrid({
     >
       <div
         ref={gridRef}
-        className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-6"
+        className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-5"
         style={
           maxRows
             ? {
@@ -571,14 +511,13 @@ export function MediaGrid({
         <div className="mt-5 text-center">
           <Link
             href={overflowHref}
-            className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-card px-4 py-2 font-mono text-xs text-muted-foreground transition-colors hover:border-coral/60 hover:bg-mist hover:text-foreground"
+            className="inline-flex items-center gap-1 rounded-full border border-[#2B3444] bg-[#141821] px-4 py-2 font-mono text-xs text-[#9AA5B6] transition-colors hover:border-[#F2C14E]/60 hover:bg-[#1B2230] hover:text-[#F5F2E9]"
           >
             查看全部{overflowTotal ? ` ${overflowTotal} 部` : ""}
             <ChevronRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       )}
-      {/* Preview popup */}
       {showPreview && hoveredItem && hoveredRect && (
         <PreviewPopup
           item={hoveredItem}
@@ -586,11 +525,10 @@ export function MediaGrid({
           showDoubanRating={showDoubanRating}
         />
       )}
-      {/* Full-screen dim overlay */}
       {typeof document !== "undefined" &&
         createPortal(
           <div
-            className="pointer-events-none fixed inset-0 z-[100] bg-[#17262E]/35 transition-opacity duration-200"
+            className="pointer-events-none fixed inset-0 z-[100] bg-[#0B0D12]/55 transition-opacity duration-200"
             style={{ opacity: hoveredId !== null ? 1 : 0 }}
           />,
           document.body

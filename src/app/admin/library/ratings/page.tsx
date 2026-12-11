@@ -11,7 +11,7 @@ export default async function RatingHistoryPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex items-center justify-between border-b border-border pb-3">
-        <h1 className="font-serif text-2xl sm:text-3xl tracking-tight">评分历史</h1>
+        <h1 className="font-display text-2xl font-semibold sm:text-3xl tracking-tight">评分历史</h1>
         <span className="font-mono text-xs text-muted-foreground">共 {data.total} 条</span>
       </div>
 

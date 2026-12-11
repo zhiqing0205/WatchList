@@ -1,15 +1,8 @@
 "use client";
 
+import { useState, useRef, useEffect } from "react";
 import { Star } from "lucide-react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ReferenceLine,
-  ResponsiveContainer,
-} from "recharts";
+import { buildMonotonePath, buildAreaPath } from "@/lib/svg-chart";
 
 interface RatingPoint {
   voteAverage: number;
@@ -35,31 +28,33 @@ export function RatingTrendChart({
   currentRating?: number | null;
   className?: string;
 }) {
-  // No data at all — show current rating + hint
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(320);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0) setWidth(el.clientWidth);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   if (data.length === 0) {
     return (
       <div className={className}>
-        <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2">
-          <Star className="h-4 w-4 text-yellow-500" />
-          <div className="text-sm">
-            <span className="font-medium">{currentRating != null ? currentRating.toFixed(1) : "-"}</span>
-            <span className="ml-2 text-xs text-muted-foreground">暂无历史数据，将在定时任务后开始记录</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Only 1 data point — show the single value
-  if (data.length === 1) {
-    return (
-      <div className={className}>
-        <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2">
-          <Star className="h-4 w-4 text-yellow-500" />
-          <div className="text-sm">
-            <span className="font-medium">{data[0].voteAverage.toFixed(1)}</span>
-            <span className="ml-2 text-xs text-muted-foreground">
-              首次记录于 {formatDate(data[0].recordedAt)}，更多数据将在后续刷新中采集
+        <div className="flex items-center gap-3 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/70 px-3.5 py-2.5">
+          <Star className="h-4 w-4 shrink-0 fill-[#F2C14E] text-[#F2C14E]" />
+          <div className="text-xs">
+            <span className="font-mono text-sm font-semibold text-[#F2C14E] num">
+              {currentRating != null ? currentRating.toFixed(1) : "-"}
+            </span>
+            <span className="ml-2 text-[#9AA5B6]">
+              暂无历史曲线，将在定时刷新后自动记录变化
             </span>
           </div>
         </div>
@@ -67,94 +62,255 @@ export function RatingTrendChart({
     );
   }
 
-  // 2+ data points — show line chart
+  if (data.length === 1) {
+    return (
+      <div className={className}>
+        <div className="flex items-center gap-3 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/70 px-3.5 py-2.5">
+          <Star className="h-4 w-4 shrink-0 fill-[#F2C14E] text-[#F2C14E]" />
+          <div className="text-xs">
+            <span className="font-mono text-sm font-semibold text-[#F2C14E] num">
+              {data[0].voteAverage.toFixed(1)}
+            </span>
+            <span className="ml-2 text-[#9AA5B6]">
+              首次采集于 {formatDate(data[0].recordedAt)}，后续刷新将绘制波动曲线
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const chartData = data.map((d) => ({
     date: formatDate(d.recordedAt),
-    score: d.voteAverage,
+    score: round1(d.voteAverage),
   }));
 
   const scores = chartData.map((d) => d.score);
   const minScore = Math.min(...scores);
   const maxScore = Math.max(...scores);
   const avg = round1(scores.reduce((a, b) => a + b, 0) / scores.length);
-  const padding = 0.3;
-  const yMin = round1(Math.max(0, round1(Math.floor(minScore * 10) / 10) - padding));
-  const yMax = round1(Math.min(10, round1(Math.ceil(maxScore * 10) / 10) + padding));
 
-  // Find indices of min/max points
+  const yMin = round1(Math.max(0, Math.floor(minScore * 10) / 10 - 0.3));
+  const yMax = round1(Math.min(10, Math.ceil(maxScore * 10) / 10 + 0.3));
+  const ySpan = Math.max(yMax - yMin, 0.5);
+
+  const height = 148;
+  const padLeft = 32;
+  const padRight = 10;
+  const padTop = 18;
+  const padBottom = 24;
+  const innerW = Math.max(width - padLeft - padRight, 60);
+  const innerH = height - padTop - padBottom;
+
+  const points = chartData.map((d, i) => {
+    const x =
+      chartData.length === 1
+        ? padLeft + innerW / 2
+        : padLeft + (i / (chartData.length - 1)) * innerW;
+    const y = padTop + (1 - (d.score - yMin) / ySpan) * innerH;
+    return { x, y, ...d };
+  });
+
+  const linePath = buildMonotonePath(points);
+  const areaPath = buildAreaPath(points, padTop + innerH);
+  const avgY = padTop + (1 - (avg - yMin) / ySpan) * innerH;
+
   const minIdx = scores.indexOf(minScore);
   const maxIdx = scores.lastIndexOf(maxScore);
+  const activePoint = hoverIdx !== null ? points[hoverIdx] : null;
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = e.clientX - rect.left;
+    let closest = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const dist = Math.abs(points[i].x - relX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        closest = i;
+      }
+    }
+    setHoverIdx(closest);
+  };
 
   return (
-    <div className={className}>
-      <ResponsiveContainer width="100%" height={120}>
-        <LineChart data={chartData} margin={{ top: 14, right: 10, left: -10, bottom: 0 }}>
-          <XAxis
-            dataKey="date"
-            tick={{ fontSize: 10, className: "fill-muted-foreground" }}
-            tickLine={false}
-            axisLine={false}
-            interval="preserveStartEnd"
-          />
-          <YAxis
-            domain={[yMin, yMax]}
-            tick={{ fontSize: 10, className: "fill-muted-foreground" }}
-            tickLine={false}
-            axisLine={false}
-            tickCount={3}
-            tickFormatter={(v: number) => v.toFixed(1)}
-          />
-          <Tooltip
-            contentStyle={{
-              background: "var(--card)",
-              border: "1px solid var(--border)",
-              borderRadius: "8px",
-              color: "var(--card-foreground)",
-              fontSize: "12px",
-            }}
-            formatter={(value: number | undefined) => [value != null ? value.toFixed(1) : "-", "评分"]}
-          />
-          <ReferenceLine
-            y={avg}
-            stroke="var(--muted-foreground)"
+    <div ref={containerRef} className={className}>
+      {/* Summary pills */}
+      <div className="mb-2.5 flex flex-wrap items-center gap-2 font-mono text-[11px] num">
+        <span className="rounded-full border border-[#2B3444] bg-[#1B2230] px-2 py-0.5 text-[#9AA5B6]">
+          均值 <span className="text-[#F5F2E9]">{avg.toFixed(1)}</span>
+        </span>
+        <span className="rounded-full border border-[#4ADE80]/30 bg-[#4ADE80]/10 px-2 py-0.5 text-[#4ADE80]">
+          最高 {maxScore.toFixed(1)}
+        </span>
+        {minScore !== maxScore && (
+          <span className="rounded-full border border-[#F27D62]/30 bg-[#F27D62]/10 px-2 py-0.5 text-[#F27D62]">
+            最低 {minScore.toFixed(1)}
+          </span>
+        )}
+      </div>
+
+      <div className="relative">
+        <svg
+          width={width}
+          height={height}
+          className="overflow-visible select-none"
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => setHoverIdx(null)}
+        >
+          <defs>
+            <linearGradient id="danmaku-rating-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#F2C14E" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#F2C14E" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          {/* Y ticks & dashed gridlines */}
+          {[yMin, round1((yMin + yMax) / 2), yMax].map((tick, idx) => {
+            const y = padTop + (1 - (tick - yMin) / ySpan) * innerH;
+            return (
+              <g key={idx}>
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={padLeft + innerW}
+                  y2={y}
+                  stroke="#2B3444"
+                  strokeDasharray="2 4"
+                  strokeWidth={1}
+                />
+                <text
+                  x={padLeft - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize={10}
+                  fill="#9AA5B6"
+                  className="font-mono"
+                >
+                  {tick.toFixed(1)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Average reference line */}
+          <line
+            x1={padLeft}
+            y1={avgY}
+            x2={padLeft + innerW}
+            y2={avgY}
+            stroke="#9AA5B6"
+            strokeOpacity={0.45}
             strokeDasharray="4 3"
-            strokeOpacity={0.5}
-            label={{
-              value: `avg ${avg.toFixed(1)}`,
-              position: "insideTopRight",
-              fontSize: 9,
-              fill: "var(--muted-foreground)",
-            }}
+            strokeWidth={1}
           />
-          <Line
-            type="monotone"
-            dataKey="score"
-            stroke="var(--coral)"
+
+          {/* Area fill & glowing monotone curve */}
+          <path d={areaPath} fill="url(#danmaku-rating-area)" />
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#F2C14E"
             strokeWidth={2}
-            dot={(props: Record<string, unknown>) => {
-              const cx = props.cx as number | undefined;
-              const cy = props.cy as number | undefined;
-              const index = props.index as number;
-              const payload = props.payload as { score: number };
-              if (cx == null || cy == null) return <g key={index} />;
-              const isMin = index === minIdx && minScore !== maxScore;
-              const isMax = index === maxIdx && minScore !== maxScore;
-              if (isMin || isMax) {
-                return (
-                  <g key={index}>
-                    <circle cx={cx} cy={cy} r={3.5} fill={isMax ? "var(--sage)" : "var(--coral)"} stroke="var(--card)" strokeWidth={1.5} />
-                    <text x={cx} y={cy - 8} textAnchor="middle" fontSize={9} fontWeight={600} fill={isMax ? "var(--sage)" : "var(--coral)"}>
-                      {round1(payload.score).toFixed(1)}
-                    </text>
-                  </g>
-                );
-              }
-              return <circle key={index} cx={cx} cy={cy} r={2} fill="var(--ochre)" />;
-            }}
-            activeDot={{ r: 4, fill: "var(--coral)" }}
+            strokeLinecap="round"
+            style={{ filter: "drop-shadow(0 0 6px rgba(242, 193, 78, 0.35))" }}
           />
-        </LineChart>
-      </ResponsiveContainer>
+
+          {/* Min & Max markers */}
+          {points.map((p, idx) => {
+            const isMax = idx === maxIdx && minScore !== maxScore;
+            const isMin = idx === minIdx && minScore !== maxScore;
+            if (!isMax && !isMin) {
+              return (
+                <circle
+                  key={idx}
+                  cx={p.x}
+                  cy={p.y}
+                  r={hoverIdx === idx ? 4 : 2}
+                  fill="#F2C14E"
+                />
+              );
+            }
+            const color = isMax ? "#4ADE80" : "#F27D62";
+            return (
+              <g key={idx}>
+                <circle cx={p.x} cy={p.y} r={7} fill={color} fillOpacity={0.18} />
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r={3.5}
+                  fill={color}
+                  stroke="#141821"
+                  strokeWidth={1.5}
+                />
+              </g>
+            );
+          })}
+
+          {/* X start / end labels */}
+          <text
+            x={padLeft}
+            y={height - 4}
+            textAnchor="start"
+            fontSize={10}
+            fill="#9AA5B6"
+            className="font-mono"
+          >
+            {chartData[0].date}
+          </text>
+          <text
+            x={padLeft + innerW}
+            y={height - 4}
+            textAnchor="end"
+            fontSize={10}
+            fill="#9AA5B6"
+            className="font-mono"
+          >
+            {chartData[chartData.length - 1].date}
+          </text>
+
+          {/* Crosshair on hover */}
+          {activePoint && (
+            <g>
+              <line
+                x1={activePoint.x}
+                y1={padTop}
+                x2={activePoint.x}
+                y2={padTop + innerH}
+                stroke="#9AA5B6"
+                strokeOpacity={0.5}
+                strokeWidth={1}
+              />
+              <circle
+                cx={activePoint.x}
+                cy={activePoint.y}
+                r={5}
+                fill="#F2C14E"
+                stroke="#0B0D12"
+                strokeWidth={2}
+                style={{ filter: "drop-shadow(0 0 8px rgba(242, 193, 78, 0.7))" }}
+              />
+            </g>
+          )}
+        </svg>
+
+        {/* Floating Tooltip */}
+        {activePoint && (
+          <div
+            className="pointer-events-none absolute top-1 z-10 rounded-[10px] border border-[#2B3444] bg-[#1B2230] px-2.5 py-1.5 font-mono text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            style={{
+              left: activePoint.x > width * 0.65 ? undefined : activePoint.x + 10,
+              right: activePoint.x > width * 0.65 ? width - activePoint.x + 10 : undefined,
+            }}
+          >
+            <div className="text-[#9AA5B6]">{activePoint.date}</div>
+            <div className="font-semibold text-[#F2C14E] num">
+              TMDB {activePoint.score.toFixed(1)}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

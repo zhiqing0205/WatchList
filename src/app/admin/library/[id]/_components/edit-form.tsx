@@ -367,13 +367,13 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
                 />
               </div>
               <div className="mt-4 space-y-1 text-center">
-                <h2 className="font-serif text-xl font-normal">
+                <h2 className="font-display text-xl font-semibold">
                   {item.title}
                 </h2>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   {item.voteAverage != null && item.voteAverage > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-[4px] border border-ochre/40 bg-ochre/10 px-2 py-0.5 font-mono text-xs text-foreground">
-                      <Star className="h-3 w-3 fill-ochre text-ochre" />
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#FFB547]/40 bg-[#FFB547]/10 px-2.5 py-0.5 font-mono text-xs text-[#FFB547]">
+                      <Star className="h-3 w-3 fill-[#FFB547] text-[#FFB547]" />
                       TMDB {item.voteAverage.toFixed(1)}
                     </span>
                   )}

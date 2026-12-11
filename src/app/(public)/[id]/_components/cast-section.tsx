@@ -146,10 +146,13 @@ export function CastSection({ cast, isLoggedIn }: Props) {
 
   return (
     <>
-      <section className="rounded-[10px] border border-border bg-card p-5 sm:p-6">
-        <h2 className="mb-5 border-b border-border/70 pb-2.5 font-serif text-xl font-normal text-foreground">
-          演职人员
-        </h2>
+      <section className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-6">
+        <div className="mb-5 flex items-center justify-between border-b border-[#2B3444] pb-3">
+          <h2 className="font-display text-lg font-semibold text-[#F5F2E9]">
+            演职人员
+          </h2>
+          <span className="font-mono text-xs text-[#9AA5B6]">{cast.length} 位</span>
+        </div>
         <div className="flex flex-wrap gap-5">
           {cast.map((person) => (
             <button
@@ -157,7 +160,7 @@ export function CastSection({ cast, isLoggedIn }: Props) {
               onClick={() => handlePersonClick(person)}
               className="group/actor w-20 cursor-pointer text-center"
             >
-              <div className="relative mx-auto h-20 w-20 overflow-hidden rounded-full bg-muted ring-1 ring-border transition-all duration-200 group-hover/actor:scale-105 group-hover/actor:ring-2 group-hover/actor:ring-coral">
+              <div className="relative mx-auto h-20 w-20 overflow-hidden rounded-full border border-[#2B3444] bg-[#1B2230] transition-all duration-200 group-hover/actor:scale-105 group-hover/actor:border-[#F2C14E]">
                 {person.profile_path ? (
                   <Image
                     src={getImageUrl(person.profile_path, "w185")}
@@ -166,15 +169,15 @@ export function CastSection({ cast, isLoggedIn }: Props) {
                     className="object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center font-serif text-2xl text-muted-foreground">
+                  <div className="flex h-full w-full items-center justify-center font-display text-xl text-[#9AA5B6]">
                     {person.name.charAt(0)}
                   </div>
                 )}
               </div>
-              <p className="mt-2 line-clamp-1 text-xs font-medium text-foreground transition-colors group-hover/actor:text-coral">
+              <p className="mt-2 line-clamp-1 text-xs font-medium text-[#F5F2E9] transition-colors group-hover/actor:text-[#F2C14E]">
                 {person.name}
               </p>
-              <p className="line-clamp-1 text-[10px] text-muted-foreground">
+              <p className="line-clamp-1 text-[10px] text-[#9AA5B6]">
                 {person.character}
               </p>
             </button>

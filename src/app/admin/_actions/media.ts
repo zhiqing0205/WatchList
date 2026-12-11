@@ -5,7 +5,7 @@ import { mediaItems, tvProgress, movieProgress, mediaTags, tags, progressHistory
 import { eq, desc, asc, sql, and, like, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { TmdbMediaDetails } from "@/lib/tmdb";
-import { getLastEpisodeFromDetails } from "@/lib/progress";
+import { getLastEpisodeFromDetails, computeTvWatchedInfo } from "@/lib/progress";
 import { normalizeDoubanUrl, fetchDoubanRating } from "@/lib/douban";
 
 // Helper: build ORDER BY clause from sort parameters
@@ -256,8 +256,8 @@ export async function getMediaItemsWithProgress(options?: {
   const tvItems = items.filter((i) => i.mediaType === "tv").map((i) => i.id);
   const movieItems = items.filter((i) => i.mediaType === "movie").map((i) => i.id);
 
-  let tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
-  let movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
+  const tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
+  const movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
 
   if (tvItems.length > 0) {
     const tvRows = await db.select().from(tvProgress);
@@ -286,7 +286,7 @@ export async function getMediaItemsWithProgress(options?: {
   }
 
   // Fetch tags for all items
-  let tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
+  const tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
   if (itemIds.length > 0) {
     const tagRows = await db
       .select({
@@ -1077,6 +1077,98 @@ export async function getDashboardStats() {
     .where(eq(siteConfigTable.key, "last_backup_time"))
     .limit(1);
 
+  // Douban rating distribution (1-10 buckets)
+  const doubanRatingCounts = await db
+    .select({
+      rating: sql<number>`CAST(${mediaItems.doubanRating} AS INTEGER)`,
+      count: sql<number>`count(*)`,
+    })
+    .from(mediaItems)
+    .where(sql`${mediaItems.doubanRating} IS NOT NULL AND ${mediaItems.doubanRating} > 0`)
+    .groupBy(sql`CAST(${mediaItems.doubanRating} AS INTEGER)`);
+
+  // Averages & Douban count
+  const [avgRow] = await db
+    .select({
+      avgTmdb: sql<number | null>`AVG(CASE WHEN ${mediaItems.voteAverage} > 0 THEN ${mediaItems.voteAverage} END)`,
+      avgDouban: sql<number | null>`AVG(CASE WHEN ${mediaItems.doubanRating} > 0 THEN ${mediaItems.doubanRating} END)`,
+      doubanCount: sql<number>`SUM(CASE WHEN ${mediaItems.doubanRating} IS NOT NULL AND ${mediaItems.doubanRating} > 0 THEN 1 ELSE 0 END)`,
+    })
+    .from(mediaItems);
+
+  // Country distribution (top 6)
+  const countryCounts = await db
+    .select({
+      country: mediaItems.originCountry,
+      count: sql<number>`count(*)`,
+    })
+    .from(mediaItems)
+    .where(sql`${mediaItems.originCountry} IS NOT NULL AND ${mediaItems.originCountry} != ''`)
+    .groupBy(mediaItems.originCountry)
+    .orderBy(desc(sql`count(*)`))
+    .limit(6);
+
+  // Monthly completions (last 12 months)
+  const monthlyCompletedRows = await db
+    .select({
+      month: sql<string>`strftime('%Y-%m', ${progressHistory.createdAt})`,
+      count: sql<number>`count(*)`,
+    })
+    .from(progressHistory)
+    .where(
+      sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= datetime('now', '-12 months')`
+    )
+    .groupBy(sql`strftime('%Y-%m', ${progressHistory.createdAt})`)
+    .orderBy(sql`strftime('%Y-%m', ${progressHistory.createdAt})`);
+
+  // Daily 7-day sparklines
+  const dailyAddedRows = await db
+    .select({
+      day: sql<string>`date(${mediaItems.createdAt})`,
+      count: sql<number>`count(*)`,
+    })
+    .from(mediaItems)
+    .where(sql`${mediaItems.createdAt} >= date('now', '-6 days')`)
+    .groupBy(sql`date(${mediaItems.createdAt})`);
+
+  const dailyCompletedRows = await db
+    .select({
+      day: sql<string>`date(${progressHistory.createdAt})`,
+      count: sql<number>`count(*)`,
+    })
+    .from(progressHistory)
+    .where(
+      sql`${progressHistory.action} = 'status_changed' AND json_extract(${progressHistory.detail}, '$.to') = 'completed' AND ${progressHistory.createdAt} >= date('now', '-6 days')`
+    )
+    .groupBy(sql`date(${progressHistory.createdAt})`);
+
+  const dailyAddedMap = Object.fromEntries(dailyAddedRows.map((r) => [r.day, r.count]));
+  const dailyCompletedMap = Object.fromEntries(dailyCompletedRows.map((r) => [r.day, r.count]));
+  const daily7dAdded: number[] = [];
+  const daily7dCompleted: number[] = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(Date.now() - offset * 86400_000).toISOString().slice(0, 10);
+    daily7dAdded.push(dailyAddedMap[d] || 0);
+    daily7dCompleted.push(dailyCompletedMap[d] || 0);
+  }
+
+  // TV episodes watched vs total
+  const allTvProg = await db
+    .select({
+      currentSeason: tvProgress.currentSeason,
+      currentEpisode: tvProgress.currentEpisode,
+      totalSeasons: tvProgress.totalSeasons,
+      seasonDetails: tvProgress.seasonDetails,
+    })
+    .from(tvProgress);
+  let tvWatchedEpisodes = 0;
+  let tvTotalEpisodes = 0;
+  for (const tp of allTvProg) {
+    const info = computeTvWatchedInfo(tp);
+    tvWatchedEpisodes += info.watchedEps;
+    tvTotalEpisodes += info.totalEps;
+  }
+
   const recentHistory = await getProgressHistoryList(20);
 
   return {
@@ -1084,8 +1176,18 @@ export async function getDashboardStats() {
     byStatus: Object.fromEntries(statusCounts.map((s) => [s.status, s.count])),
     byType: Object.fromEntries(typeCounts.map((t) => [t.mediaType, t.count])),
     ratingDistribution: ratingCounts.map((r) => ({ rating: r.rating!, count: r.count })),
+    doubanRatingDistribution: doubanRatingCounts.map((r) => ({ rating: r.rating!, count: r.count })),
+    avgTmdbRating: avgRow?.avgTmdb != null ? Math.round(avgRow.avgTmdb * 10) / 10 : null,
+    avgDoubanRating: avgRow?.avgDouban != null ? Math.round(avgRow.avgDouban * 10) / 10 : null,
+    doubanCount: Number(avgRow?.doubanCount || 0),
     tagDistribution: tagCounts.map((t) => ({ name: t.name, color: t.color, count: t.count })),
+    countryDistribution: countryCounts.map((c) => ({ country: c.country || "未知", count: c.count })),
     monthlyAdds: monthlyAdds.map((m) => ({ month: m.month, count: m.count })),
+    monthlyCompleted: monthlyCompletedRows.map((m) => ({ month: m.month, count: m.count })),
+    daily7dAdded,
+    daily7dCompleted,
+    tvWatchedEpisodes,
+    tvTotalEpisodes,
     recent7dAdded: recent7dAdded.count,
     recent7dCompleted: recent7dCompleted.count,
     ratingHistoryTotal: ratingHistoryCount.count,
@@ -1133,8 +1235,8 @@ export async function getMediaItemsGroupedByStatus(options?: {
     const tvItems = items.filter((i) => i.mediaType === "tv").map((i) => i.id);
     const movieItems = items.filter((i) => i.mediaType === "movie").map((i) => i.id);
 
-    let tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
-    let movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
+    const tvProgressMap: Record<number, { currentSeason: number | null; currentEpisode: number | null; totalSeasons: number | null; seasonDetails: string | null }> = {};
+    const movieProgressMap: Record<number, { watched: boolean | null; watchedAt: string | null }> = {};
 
     if (tvItems.length > 0) {
       const tvRows = await db.select().from(tvProgress).where(inArray(tvProgress.mediaItemId, tvItems));
@@ -1160,7 +1262,7 @@ export async function getMediaItemsGroupedByStatus(options?: {
 
     // Fetch tags
     const allItemIds = items.map((i) => i.id);
-    let tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
+    const tagsMap: Record<number, { id: number; name: string; color: string | null }[]> = {};
     if (allItemIds.length > 0) {
       const tagRows = await db
         .select({
