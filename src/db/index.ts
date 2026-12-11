@@ -86,6 +86,11 @@ const migrationStatements = [
   `ALTER TABLE \`media_items\` ADD COLUMN \`origin_country\` text`,
   // Add metadata_updated_at column if missing
   `ALTER TABLE \`media_items\` ADD COLUMN \`metadata_updated_at\` text`,
+  // Add Douban columns if missing
+  `ALTER TABLE \`media_items\` ADD COLUMN \`douban_url\` text`,
+  `ALTER TABLE \`media_items\` ADD COLUMN \`douban_rating\` real`,
+  `ALTER TABLE \`media_items\` ADD COLUMN \`douban_votes\` integer`,
+  `ALTER TABLE \`media_items\` ADD COLUMN \`douban_updated_at\` text`,
   // System logs table
   `CREATE TABLE IF NOT EXISTS \`system_logs\` (
     \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,

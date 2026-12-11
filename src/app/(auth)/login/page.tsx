@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppIcon } from "@/components/app-icon";
+import { AnimatedBackground } from "@/components/animated-background";
 import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
@@ -35,26 +36,30 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-background via-background to-muted">
-      {/* Decorative blobs */}
-      <div className="absolute -top-40 -left-40 h-80 w-80 rounded-full bg-primary/10 blur-3xl" />
-      <div className="absolute -bottom-40 -right-40 h-80 w-80 rounded-full bg-primary/5 blur-3xl" />
+    <div className="relative flex min-h-screen items-center justify-center px-4">
+      <AnimatedBackground />
 
-      <div className="relative z-10 w-full max-w-sm px-4">
+      <div className="relative z-10 w-full max-w-sm">
         {/* Logo */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 backdrop-blur-sm">
-            <AppIcon className="h-8 w-8" />
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-card shadow-sm">
+            <AppIcon className="h-9 w-9" />
           </div>
-          <h1 className="text-2xl font-bold">追剧清单</h1>
-          <p className="mt-1 text-sm text-muted-foreground">登录后台管理</p>
+          <h1 className="font-serif text-3xl tracking-tight text-foreground">
+            追剧清单
+          </h1>
+          <p className="mt-1 font-mono text-xs uppercase tracking-widest text-muted-foreground">
+            Admin Console
+          </p>
         </div>
 
         {/* Card */}
-        <div className="rounded-2xl border bg-card/80 p-6 shadow-xl backdrop-blur-md">
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-8">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="username">用户名</Label>
+              <Label htmlFor="username" className="text-xs font-medium text-muted-foreground">
+                用户名
+              </Label>
               <Input
                 id="username"
                 type="text"
@@ -62,10 +67,13 @@ export default function LoginPage() {
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="请输入用户名"
                 required
+                className="rounded-[6px] border-border bg-background focus-visible:border-focus-teal focus-visible:ring-focus-teal/20"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">密码</Label>
+              <Label htmlFor="password" className="text-xs font-medium text-muted-foreground">
+                密码
+              </Label>
               <Input
                 id="password"
                 type="password"
@@ -73,12 +81,17 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="请输入密码"
                 required
+                className="rounded-[6px] border-border bg-background focus-visible:border-focus-teal focus-visible:ring-focus-teal/20"
               />
             </div>
             {error && (
               <p className="text-sm text-destructive">{error}</p>
             )}
-            <Button type="submit" className="w-full" disabled={loading}>
+            <Button
+              type="submit"
+              className="w-full rounded-[6px] bg-coral text-[#FFFDF7] hover:bg-coral/90"
+              disabled={loading}
+            >
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

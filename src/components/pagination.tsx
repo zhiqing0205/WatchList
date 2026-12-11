@@ -29,7 +29,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
           上一页
         </Link>
       </Button>
-      <span className="text-sm text-muted-foreground">
+      <span className="px-2 font-mono text-sm text-muted-foreground tabular-nums">
         {currentPage} / {totalPages}
       </span>
       <Button

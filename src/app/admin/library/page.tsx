@@ -29,8 +29,8 @@ export default async function LibraryPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold sm:text-2xl">影视管理</h1>
+      <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+        <h1 className="font-serif text-2xl tracking-tight sm:text-3xl">影视管理</h1>
         <div className="flex items-center gap-1.5 sm:gap-2">
           <Button asChild variant="outline" size="sm" className="sm:size-default">
             <Link href="/admin/library/tags">

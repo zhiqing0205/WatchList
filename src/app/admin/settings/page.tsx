@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,6 +31,7 @@ export default function SettingsPage() {
   const [config, setConfig] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingDouban, setSavingDouban] = useState(false);
 
   // Backup state
   const [webdavUrl, setWebdavUrl] = useState("");
@@ -73,6 +75,30 @@ export default function SettingsPage() {
       toast.error("保存失败");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const showDoubanRating = config.show_douban_rating !== "false";
+  const doubanSyncInCron = config.douban_sync_in_cron === "true";
+  const doubanProxyUrl = config.douban_proxy_url || "";
+
+  const handleSaveDouban = async () => {
+    setSavingDouban(true);
+    try {
+      await setConfigValue(
+        "show_douban_rating",
+        showDoubanRating ? "true" : "false"
+      );
+      await setConfigValue(
+        "douban_sync_in_cron",
+        doubanSyncInCron ? "true" : "false"
+      );
+      await setConfigValue("douban_proxy_url", doubanProxyUrl.trim());
+      toast.success("豆瓣配置已保存");
+    } catch {
+      toast.error("保存失败");
+    } finally {
+      setSavingDouban(false);
     }
   };
 
@@ -202,7 +228,9 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">系统设置</h1>
+      <div className="border-b border-border pb-3">
+        <h1 className="font-serif text-3xl tracking-tight">系统设置</h1>
+      </div>
 
       <Card>
         <CardHeader>
@@ -229,6 +257,73 @@ export default function SettingsPage() {
               <Save className="mr-2 h-4 w-4" />
             )}
             保存设置
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">豆瓣配置</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between gap-4 rounded-[6px] border border-border bg-background/60 p-3">
+            <div className="space-y-0.5">
+              <Label className="text-sm font-medium">前台显示豆瓣评分与链接</Label>
+              <p className="text-xs text-muted-foreground">
+                开启后，首页卡片、悬停预览及详情页会同时展示豆瓣评分和 TMDB 评分（有值即显示）。
+              </p>
+            </div>
+            <Switch
+              checked={showDoubanRating}
+              onCheckedChange={(checked) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  show_douban_rating: checked ? "true" : "false",
+                }))
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-[6px] border border-border bg-background/60 p-3">
+            <div className="space-y-0.5">
+              <Label className="text-sm font-medium">刷新元数据时同步抓取豆瓣评分</Label>
+              <p className="text-xs text-muted-foreground">
+                定时任务或批量刷新时，对已绑定豆瓣链接的条目自动尝试更新豆瓣评分。
+              </p>
+            </div>
+            <Switch
+              checked={doubanSyncInCron}
+              onCheckedChange={(checked) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  douban_sync_in_cron: checked ? "true" : "false",
+                }))
+              }
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label>豆瓣抓取代理地址（可选）</Label>
+            <Input
+              type="text"
+              value={doubanProxyUrl}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, douban_proxy_url: e.target.value }))
+              }
+              placeholder="https://your-proxy.example.com/?url={url}"
+            />
+            <p className="text-xs text-muted-foreground">
+              若部署在海外服务器（如 Vercel）被豆瓣限制访问，可配置自建反代地址（支持 {`{url}`} 占位符或前缀拼接）。
+            </p>
+          </div>
+
+          <Button onClick={handleSaveDouban} disabled={savingDouban}>
+            {savingDouban ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="mr-2 h-4 w-4" />
+            )}
+            保存豆瓣配置
           </Button>
         </CardContent>
       </Card>

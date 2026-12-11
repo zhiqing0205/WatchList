@@ -22,6 +22,10 @@ export const mediaItems = sqliteTable("media_items", {
   rating: integer("rating"), // 1-10
   notes: text("notes"),
   playUrl: text("play_url"),
+  doubanUrl: text("douban_url"),
+  doubanRating: real("douban_rating"),
+  doubanVotes: integer("douban_votes"),
+  doubanUpdatedAt: text("douban_updated_at"),
   sortOrder: integer("sort_order").default(0),
   isVisible: integer("is_visible", { mode: "boolean" }).default(true),
   createdAt: text("created_at").default(sql`(datetime('now'))`),

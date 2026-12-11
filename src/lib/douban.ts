@@ -1,0 +1,200 @@
+export interface DoubanFetchResult {
+  doubanId: string;
+  doubanUrl: string;
+  rating: number | null;
+  votes: number | null;
+  title?: string;
+}
+
+/**
+ * Extract numeric Douban subject ID from a URL or raw ID string.
+ */
+export function extractDoubanId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (/^\d{5,12}$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/subject\/(\d{5,12})/);
+  return match ? match[1] : null;
+}
+
+/**
+ * Normalize a Douban URL or subject ID into a canonical https://movie.douban.com/subject/<id>/ link.
+ */
+export function normalizeDoubanUrl(input: string | null | undefined): string | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const id = extractDoubanId(trimmed);
+  if (id) return `https://movie.douban.com/subject/${id}/`;
+  if (/^https?:\/\/.+/i.test(trimmed)) return trimmed;
+  return null;
+}
+
+/**
+ * Build a Douban search URL for locating a movie/show by title.
+ */
+export function getDoubanSearchUrl(title: string): string {
+  return `https://search.douban.com/movie/subject_search?search_text=${encodeURIComponent(title)}`;
+}
+
+/**
+ * Format Douban vote count into readable Chinese text.
+ */
+export function formatDoubanVotes(votes: number | null | undefined): string | null {
+  if (votes == null || votes <= 0) return null;
+  if (votes >= 10000) {
+    return `${(votes / 10000).toFixed(1)}万人评价`;
+  }
+  return `${votes.toLocaleString("zh-CN")}人评价`;
+}
+
+function applyProxyUrl(targetUrl: string, proxyUrl?: string | null): string {
+  const proxy = proxyUrl?.trim();
+  if (!proxy) return targetUrl;
+  if (proxy.includes("{url}")) {
+    return proxy.replace("{url}", encodeURIComponent(targetUrl));
+  }
+  if (proxy.endsWith("=")) {
+    return `${proxy}${encodeURIComponent(targetUrl)}`;
+  }
+  return `${proxy.replace(/\/+$/, "")}/${targetUrl}`;
+}
+
+async function fetchFromRexxar(
+  doubanId: string,
+  mediaType: "movie" | "tv",
+  proxyUrl?: string | null
+): Promise<{ rating: number | null; votes: number | null; title?: string } | null> {
+  const order: ("movie" | "tv")[] = mediaType === "tv" ? ["tv", "movie"] : ["movie", "tv"];
+  for (const kind of order) {
+    const targetUrl = `https://m.douban.com/rexxar/api/v2/${kind}/${doubanId}?for_mobile=1`;
+    const requestUrl = applyProxyUrl(targetUrl, proxyUrl);
+    try {
+      const res = await fetch(requestUrl, {
+        headers: {
+          Referer: "https://m.douban.com/",
+          "User-Agent":
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+          Accept: "application/json, text/plain, */*",
+        },
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const rawVal = data?.rating?.value;
+      const rawCount = data?.rating?.count;
+      const rating =
+        typeof rawVal === "number" && rawVal > 0
+          ? Math.round(rawVal * 10) / 10
+          : null;
+      const votes =
+        typeof rawCount === "number" && rawCount > 0 ? Math.round(rawCount) : null;
+      if (rating !== null || votes !== null || data?.title) {
+        return { rating, votes, title: data?.title };
+      }
+    } catch {
+      // Fall through to next strategy
+    }
+  }
+  return null;
+}
+
+async function fetchFromHtml(
+  doubanId: string,
+  proxyUrl?: string | null
+): Promise<{ rating: number | null; votes: number | null; title?: string } | null> {
+  const targetUrl = `https://movie.douban.com/subject/${doubanId}/`;
+  const requestUrl = applyProxyUrl(targetUrl, proxyUrl);
+  try {
+    const res = await fetch(requestUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+
+    // Try JSON-LD first
+    const ldMatch = html.match(
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/i
+    );
+    if (ldMatch) {
+      try {
+        const jsonLd = JSON.parse(ldMatch[1].trim());
+        const agg = jsonLd?.aggregateRating;
+        const val = agg?.ratingValue ? parseFloat(String(agg.ratingValue)) : NaN;
+        const cnt = agg?.ratingCount ? parseInt(String(agg.ratingCount), 10) : NaN;
+        const rating = !Number.isNaN(val) && val > 0 ? Math.round(val * 10) / 10 : null;
+        const votes = !Number.isNaN(cnt) && cnt > 0 ? cnt : null;
+        if (rating !== null || votes !== null) {
+          return { rating, votes, title: jsonLd?.name };
+        }
+      } catch {
+        // Fallback to regex
+      }
+    }
+
+    // Fallback regex on rating DOM
+    const ratingMatch = html.match(/class="ll rating_num"[^>]*>([\d.]+)<\/strong>/i);
+    const votesMatch = html.match(/property="v:votes"[^>]*>(\d+)<\/span>/i);
+    const rating = ratingMatch ? Math.round(parseFloat(ratingMatch[1]) * 10) / 10 : null;
+    const votes = votesMatch ? parseInt(votesMatch[1], 10) : null;
+    if (rating !== null || votes !== null) {
+      return { rating, votes };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Fetch Douban rating & vote count for a subject URL or ID.
+ */
+export async function fetchDoubanRating(
+  input: string,
+  options?: { mediaType?: "movie" | "tv"; proxyUrl?: string | null }
+): Promise<DoubanFetchResult> {
+  const doubanId = extractDoubanId(input);
+  if (!doubanId) {
+    throw new Error("无效的豆瓣链接或条目 ID（示例：https://movie.douban.com/subject/1292052/）");
+  }
+  const doubanUrl = `https://movie.douban.com/subject/${doubanId}/`;
+  const mediaType = options?.mediaType || "movie";
+
+  const rexxarResult = await fetchFromRexxar(doubanId, mediaType, options?.proxyUrl);
+  if (rexxarResult && rexxarResult.rating !== null) {
+    return {
+      doubanId,
+      doubanUrl,
+      rating: rexxarResult.rating,
+      votes: rexxarResult.votes,
+      title: rexxarResult.title,
+    };
+  }
+
+  const htmlResult = await fetchFromHtml(doubanId, options?.proxyUrl);
+  if (htmlResult && htmlResult.rating !== null) {
+    return {
+      doubanId,
+      doubanUrl,
+      rating: htmlResult.rating,
+      votes: htmlResult.votes,
+      title: htmlResult.title,
+    };
+  }
+
+  if (rexxarResult || htmlResult) {
+    throw new Error("豆瓣页面暂无评分数据（可能尚未开分），可手动填写评分");
+  }
+
+  throw new Error(
+    "无法从豆瓣自动抓取评分（可能被豆瓣反爬限制），请在「系统设置」配置豆瓣抓取代理，或直接手动填写评分"
+  );
+}

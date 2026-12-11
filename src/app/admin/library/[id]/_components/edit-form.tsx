@@ -27,9 +27,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Save, Loader2, Plus, X, Check, Star } from "lucide-react";
+import { Save, Loader2, Plus, X, Check, Star, ExternalLink, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { getImageUrl } from "@/lib/tmdb";
+import { getDoubanSearchUrl, formatDoubanVotes } from "@/lib/douban";
 import {
   updateMediaItem,
   updateTvProgress,
@@ -84,6 +85,17 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
   const [notes, setNotes] = useState(item.notes || "");
   const [playUrl, setPlayUrl] = useState(item.playUrl || "");
   const [isVisible, setIsVisible] = useState(item.isVisible !== false);
+
+  // Douban fields
+  const [doubanUrl, setDoubanUrl] = useState(item.doubanUrl || "");
+  const [doubanRating, setDoubanRating] = useState(
+    item.doubanRating != null ? String(item.doubanRating) : ""
+  );
+  const [doubanVotes, setDoubanVotes] = useState(
+    item.doubanVotes != null ? String(item.doubanVotes) : ""
+  );
+  const [doubanUpdatedAt, setDoubanUpdatedAt] = useState(item.doubanUpdatedAt || null);
+  const [fetchingDouban, setFetchingDouban] = useState(false);
 
   // Tags
   const [allTags, setAllTags] = useState<Tag[]>(initialTags);
@@ -193,6 +205,39 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
     return () => el.removeEventListener("scroll", handleScroll);
   }, [handleScroll, selectedPerson]);
 
+  const handleFetchDouban = async () => {
+    if (!doubanUrl.trim()) {
+      toast.error("请先输入豆瓣链接或条目 ID");
+      return;
+    }
+    setFetchingDouban(true);
+    try {
+      const res = await fetch("/api/douban/fetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: doubanUrl, mediaType: item.mediaType }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "获取豆瓣评分失败");
+        return;
+      }
+      if (data.doubanUrl) setDoubanUrl(data.doubanUrl);
+      if (data.rating != null) setDoubanRating(String(data.rating));
+      if (data.votes != null) setDoubanVotes(String(data.votes));
+      setDoubanUpdatedAt(new Date().toISOString());
+      toast.success(
+        data.rating != null
+          ? `已获取豆瓣评分: ${Number(data.rating).toFixed(1)}`
+          : "已规范化豆瓣链接，未获取到评分"
+      );
+    } catch {
+      toast.error("请求豆瓣服务失败");
+    } finally {
+      setFetchingDouban(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -208,12 +253,28 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
         await updateMovieProgress(item.id, watched);
       }
 
+      const parsedDoubanRating =
+        doubanRating.trim() !== "" && !Number.isNaN(Number(doubanRating))
+          ? Math.round(Number(doubanRating) * 10) / 10
+          : null;
+      const parsedDoubanVotes =
+        doubanVotes.trim() !== "" && !Number.isNaN(Number(doubanVotes))
+          ? Math.round(Number(doubanVotes))
+          : null;
+
       // 2. Then update status and other fields — user's explicit choice wins
       await updateMediaItem(item.id, {
         status: status as "watching" | "completed" | "planned" | "dropped" | "on_hold" | "airing" | "upcoming",
         rating: rating ? Number(rating) : null,
         notes: notes || null,
         playUrl: playUrl || null,
+        doubanUrl: doubanUrl.trim() || null,
+        doubanRating: parsedDoubanRating,
+        doubanVotes: parsedDoubanVotes,
+        doubanUpdatedAt:
+          parsedDoubanRating !== item.doubanRating || doubanUrl.trim() !== (item.doubanUrl || "")
+            ? doubanUpdatedAt || new Date().toISOString()
+            : doubanUpdatedAt,
         isVisible,
       });
 
@@ -306,12 +367,38 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
                 />
               </div>
               <div className="mt-4 space-y-1 text-center">
-                <h2 className="font-semibold">
+                <h2 className="font-serif text-xl font-normal">
                   {item.title}
-                  {item.voteAverage != null && item.voteAverage > 0 && (
-                    <span className="ml-2 inline-flex items-center gap-0.5 text-sm font-normal text-yellow-500"><Star className="h-3.5 w-3.5 fill-yellow-500" />{item.voteAverage.toFixed(1)}</span>
-                  )}
                 </h2>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {item.voteAverage != null && item.voteAverage > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-[4px] border border-ochre/40 bg-ochre/10 px-2 py-0.5 font-mono text-xs text-foreground">
+                      <Star className="h-3 w-3 fill-ochre text-ochre" />
+                      TMDB {item.voteAverage.toFixed(1)}
+                    </span>
+                  )}
+                  {doubanRating.trim() !== "" && Number(doubanRating) > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-[4px] border border-douban/35 bg-douban/10 px-2 py-0.5 font-mono text-xs text-douban">
+                      豆瓣 {Number(doubanRating).toFixed(1)}
+                    </span>
+                  )}
+                </div>
+                {doubanUrl.trim() && (
+                  <div className="pt-0.5">
+                    <a
+                      href={doubanUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-douban hover:underline"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      查看豆瓣条目
+                      {doubanVotes && formatDoubanVotes(Number(doubanVotes))
+                        ? ` (${formatDoubanVotes(Number(doubanVotes))})`
+                        : ""}
+                    </a>
+                  </div>
+                )}
                 {item.originalTitle && item.originalTitle !== item.title && (
                   <p className="text-sm text-muted-foreground">{item.originalTitle}</p>
                 )}
@@ -397,7 +484,7 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>评分 (1-10)</Label>
+                  <Label>个人评分 (1-10，仅后台记录)</Label>
                   <Input
                     type="number"
                     min="1"
@@ -429,6 +516,81 @@ export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory 
                 <Switch checked={isVisible} onCheckedChange={setIsVisible} />
                 <Label>在前台显示</Label>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Douban Info */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base">豆瓣信息</CardTitle>
+              <a
+                href={getDoubanSearchUrl(item.title)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-douban hover:underline"
+              >
+                <Search className="h-3 w-3" />
+                去豆瓣搜索「{item.title}」
+              </a>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label>豆瓣链接或条目 ID</Label>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    value={doubanUrl}
+                    onChange={(e) => setDoubanUrl(e.target.value)}
+                    placeholder="https://movie.douban.com/subject/1292052/ 或 1292052"
+                    className="min-w-[220px] flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleFetchDouban}
+                    disabled={fetchingDouban || !doubanUrl.trim()}
+                    className="gap-1.5"
+                  >
+                    {fetchingDouban ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4" />
+                    )}
+                    获取评分
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  填入链接或条目 ID 后可点击「获取评分」自动抓取，若被限流也可直接在下方手动填写评分。
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>豆瓣评分 (0-10)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="10"
+                    step="0.1"
+                    value={doubanRating}
+                    onChange={(e) => setDoubanRating(e.target.value)}
+                    placeholder="例如 9.2"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>评价人数 (可选)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={doubanVotes}
+                    onChange={(e) => setDoubanVotes(e.target.value)}
+                    placeholder="例如 125000"
+                  />
+                </div>
+              </div>
+              {doubanUpdatedAt && (
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  上次更新：{new Date(doubanUpdatedAt).toLocaleString("zh-CN")}
+                </p>
+              )}
             </CardContent>
           </Card>
 

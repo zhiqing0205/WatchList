@@ -129,7 +129,7 @@ export function RatingTrendChart({
           <Line
             type="monotone"
             dataKey="score"
-            stroke="var(--primary)"
+            stroke="var(--coral)"
             strokeWidth={2}
             dot={(props: Record<string, unknown>) => {
               const cx = props.cx as number | undefined;
@@ -142,16 +142,16 @@ export function RatingTrendChart({
               if (isMin || isMax) {
                 return (
                   <g key={index}>
-                    <circle cx={cx} cy={cy} r={3.5} fill={isMax ? "#22c55e" : "#ef4444"} stroke="white" strokeWidth={1.5} />
-                    <text x={cx} y={cy - 8} textAnchor="middle" fontSize={9} fontWeight={600} fill={isMax ? "#22c55e" : "#ef4444"}>
+                    <circle cx={cx} cy={cy} r={3.5} fill={isMax ? "var(--sage)" : "var(--coral)"} stroke="var(--card)" strokeWidth={1.5} />
+                    <text x={cx} y={cy - 8} textAnchor="middle" fontSize={9} fontWeight={600} fill={isMax ? "var(--sage)" : "var(--coral)"}>
                       {round1(payload.score).toFixed(1)}
                     </text>
                   </g>
                 );
               }
-              return <circle key={index} cx={cx} cy={cy} r={2} fill="var(--primary)" />;
+              return <circle key={index} cx={cx} cy={cy} r={2} fill="var(--ochre)" />;
             }}
-            activeDot={{ r: 4 }}
+            activeDot={{ r: 4, fill: "var(--coral)" }}
           />
         </LineChart>
       </ResponsiveContainer>

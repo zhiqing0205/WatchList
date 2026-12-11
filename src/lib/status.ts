@@ -23,26 +23,26 @@ export const STATUS_LABELS: Record<StatusValue, string> = {
   dropped: "弃剧",
 };
 
-// Tailwind background classes for badges
+// Tailwind background classes for badges (harmonized with Movie Rating Community palette)
 export const STATUS_BADGE_COLORS: Record<StatusValue, string> = {
-  airing: "bg-orange-500",
-  upcoming: "bg-indigo-500",
-  watching: "bg-blue-500",
-  completed: "bg-green-500",
-  planned: "bg-yellow-500",
-  on_hold: "bg-gray-500",
-  dropped: "bg-red-500",
+  airing: "bg-[#C85F49]",
+  upcoming: "bg-[#236B70]",
+  watching: "bg-[#203943]",
+  completed: "bg-[#65755F]",
+  planned: "bg-[#B57F27]",
+  on_hold: "bg-[#667178]",
+  dropped: "bg-[#9E473B]",
 };
 
 // HEX colors for charts
 export const STATUS_HEX_COLORS: Record<StatusValue, string> = {
-  airing: "#f97316",
-  upcoming: "#6366f1",
-  watching: "#3b82f6",
-  completed: "#22c55e",
-  planned: "#eab308",
-  on_hold: "#6b7280",
-  dropped: "#ef4444",
+  airing: "#C85F49",
+  upcoming: "#236B70",
+  watching: "#203943",
+  completed: "#83927D",
+  planned: "#D49A3A",
+  on_hold: "#667178",
+  dropped: "#9E473B",
 };
 
 // Dropdown config with dot and background styling
@@ -52,13 +52,13 @@ export const STATUS_DROPDOWN_CONFIG: {
   dot: string;
   bg: string;
 }[] = [
-  { value: "airing", label: "热映中", dot: "bg-orange-500", bg: "bg-orange-500/10 text-orange-600 border-orange-500/30" },
-  { value: "upcoming", label: "待播", dot: "bg-indigo-500", bg: "bg-indigo-500/10 text-indigo-600 border-indigo-500/30" },
-  { value: "watching", label: "在看", dot: "bg-blue-500", bg: "bg-blue-500/10 text-blue-600 border-blue-500/30" },
-  { value: "planned", label: "想看", dot: "bg-yellow-500", bg: "bg-yellow-500/10 text-yellow-600 border-yellow-500/30" },
-  { value: "completed", label: "已看", dot: "bg-green-500", bg: "bg-green-500/10 text-green-600 border-green-500/30" },
-  { value: "on_hold", label: "搁置", dot: "bg-gray-500", bg: "bg-gray-500/10 text-gray-500 border-gray-500/30" },
-  { value: "dropped", label: "弃剧", dot: "bg-red-500", bg: "bg-red-500/10 text-red-600 border-red-500/30" },
+  { value: "airing", label: "热映中", dot: "bg-[#C85F49]", bg: "bg-[#C85F49]/10 text-[#C85F49] border-[#C85F49]/30" },
+  { value: "upcoming", label: "待播", dot: "bg-[#236B70]", bg: "bg-[#236B70]/10 text-[#236B70] dark:text-[#4B9DA3] border-[#236B70]/30" },
+  { value: "watching", label: "在看", dot: "bg-[#203943]", bg: "bg-[#203943]/10 text-[#203943] dark:bg-[#4B9DA3]/15 dark:text-[#98B4BE] border-[#203943]/30" },
+  { value: "planned", label: "想看", dot: "bg-[#D49A3A]", bg: "bg-[#D49A3A]/15 text-[#9C6C1B] dark:text-[#E0AC52] border-[#D49A3A]/35" },
+  { value: "completed", label: "已看", dot: "bg-[#83927D]", bg: "bg-[#83927D]/15 text-[#53614E] dark:text-[#98A992] border-[#83927D]/35" },
+  { value: "on_hold", label: "搁置", dot: "bg-[#667178]", bg: "bg-[#667178]/10 text-[#667178] dark:text-[#9AA8B0] border-[#667178]/30" },
+  { value: "dropped", label: "弃剧", dot: "bg-[#9E473B]", bg: "bg-[#9E473B]/10 text-[#9E473B] dark:text-[#DC6B57] border-[#9E473B]/30" },
 ];
 
 // Default status ordering for homepage grouped view

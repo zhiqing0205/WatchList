@@ -33,6 +33,7 @@ import {
   EyeOff,
   Pin,
   PinOff,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -73,6 +74,9 @@ interface MediaItemWithProgress {
   posterPath: string | null;
   releaseDate: string | null;
   voteAverage: number | null;
+  doubanUrl: string | null;
+  doubanRating: number | null;
+  doubanVotes: number | null;
   rating: number | null;
   status: string;
   isVisible: boolean | null;
@@ -465,12 +469,42 @@ export function LibraryList({
                       });
                       setRatingModalOpen(true);
                     }}
-                    className="flex flex-shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-xs transition-colors hover:bg-accent"
-                    title="查看评分历史"
+                    className="flex flex-shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-mono text-xs transition-colors hover:bg-accent"
+                    title="查看 TMDB 评分历史"
                   >
-                    <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
-                    <span className="font-medium">{item.voteAverage.toFixed(1)}</span>
+                    <Star className="h-3 w-3 fill-ochre text-ochre" />
+                    <span className="font-medium tabular-nums">{item.voteAverage.toFixed(1)}</span>
                   </button>
+                )}
+                {item.doubanRating != null && item.doubanRating > 0 && (
+                  item.doubanUrl ? (
+                    <a
+                      href={item.doubanUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hidden flex-shrink-0 items-center gap-1 rounded-[2px] border border-douban/30 bg-douban/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-douban transition-colors hover:bg-douban/20 sm:inline-flex"
+                      title="打开豆瓣页面"
+                    >
+                      <span className="text-[10px] font-sans">豆</span>
+                      {item.doubanRating.toFixed(1)}
+                    </a>
+                  ) : (
+                    <span className="hidden flex-shrink-0 items-center gap-1 rounded-[2px] border border-douban/30 bg-douban/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-douban sm:inline-flex">
+                      <span className="text-[10px] font-sans">豆</span>
+                      {item.doubanRating.toFixed(1)}
+                    </span>
+                  )
+                )}
+                {!item.doubanRating && item.doubanUrl && (
+                  <a
+                    href={item.doubanUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hidden flex-shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] text-douban hover:bg-douban/10 sm:inline-flex"
+                    title="打开豆瓣页面"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
                 )}
                 {item.rating && (
                   <span className="hidden flex-shrink-0 text-xs text-muted-foreground sm:inline">

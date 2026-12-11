@@ -5,12 +5,12 @@ import { SortButtons } from "@/components/sort-controls";
 import type { StatusValue } from "@/lib/status";
 
 const statusIcons: Partial<Record<StatusValue, React.ReactNode>> = {
-  airing: <Radio className="h-5 w-5 text-orange-400" />,
-  upcoming: <CalendarClock className="h-5 w-5 text-indigo-400" />,
-  watching: <Eye className="h-5 w-5 text-blue-400" />,
-  completed: <CheckCircle className="h-5 w-5 text-green-400" />,
-  planned: <Clock className="h-5 w-5 text-yellow-400" />,
-  on_hold: <Pause className="h-5 w-5 text-gray-400" />,
+  airing: <Radio className="h-4 w-4 text-coral" />,
+  upcoming: <CalendarClock className="h-4 w-4 text-focus-teal" />,
+  watching: <Eye className="h-4 w-4 text-night-blue dark:text-[#98B4BE]" />,
+  completed: <CheckCircle className="h-4 w-4 text-sage" />,
+  planned: <Clock className="h-4 w-4 text-ochre" />,
+  on_hold: <Pause className="h-4 w-4 text-muted-foreground" />,
 };
 
 interface StatusSectionProps {
@@ -18,19 +18,30 @@ interface StatusSectionProps {
   label: string;
   items: MediaCardItem[];
   total: number;
+  showDoubanRating?: boolean;
 }
 
-export function StatusSection({ status, label, items, total }: StatusSectionProps) {
+export function StatusSection({
+  status,
+  label,
+  items,
+  total,
+  showDoubanRating = true,
+}: StatusSectionProps) {
   return (
     <section>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-xl font-bold">
-          {statusIcons[status as StatusValue]}
-          {label}
-          <span className="text-sm font-normal text-muted-foreground">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex items-baseline gap-2.5">
+          <span className="inline-flex items-center translate-y-0.5">
+            {statusIcons[status as StatusValue]}
+          </span>
+          <h2 className="font-serif text-2xl font-normal tracking-tight sm:text-[28px]">
+            {label}
+          </h2>
+          <span className="rounded-[2px] border border-border bg-card px-1.5 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
             {total}
           </span>
-        </h2>
+        </div>
         <Suspense fallback={null}>
           <SortButtons statusKey={status} />
         </Suspense>
@@ -40,6 +51,7 @@ export function StatusSection({ status, label, items, total }: StatusSectionProp
         maxRows={3}
         overflowHref={`/?status=${status}`}
         overflowTotal={total}
+        showDoubanRating={showDoubanRating}
       />
     </section>
   );

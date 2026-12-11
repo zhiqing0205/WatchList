@@ -42,10 +42,10 @@ export function SortButtons({ statusKey }: { statusKey?: string } = {}) {
           <button
             key={field}
             onClick={() => handleToggle(field)}
-            className={`inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-xs transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1 font-mono text-xs transition-colors ${
               active
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-transparent text-muted-foreground hover:border-border hover:bg-mist hover:text-foreground"
             }`}
           >
             {label}

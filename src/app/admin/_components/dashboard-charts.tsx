@@ -161,7 +161,7 @@ export function MonthlyAddChart({ data }: { data: { month: string; count: number
           contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: "8px", color: "var(--card-foreground)", fontSize: "12px" }}
           formatter={(value: number | undefined) => [value ?? 0, "入库"]}
         />
-        <Area type="monotone" dataKey="count" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.15} strokeWidth={2} />
+        <Area type="monotone" dataKey="count" stroke="var(--coral)" fill="var(--coral)" fillOpacity={0.16} strokeWidth={2} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -189,7 +189,7 @@ export function RatingDistChart({ data }: { data: { rating: number; count: numbe
           contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: "8px", color: "var(--card-foreground)", fontSize: "12px" }}
           formatter={(value: number | undefined) => [value ?? 0, "部"]}
         />
-        <Bar dataKey="count" fill="var(--primary)" radius={[4, 4, 0, 0]} fillOpacity={0.8} />
+        <Bar dataKey="count" fill="var(--ochre)" radius={[4, 4, 0, 0]} fillOpacity={0.85} />
       </BarChart>
     </ResponsiveContainer>
   );

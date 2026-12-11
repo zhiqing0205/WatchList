@@ -91,8 +91,8 @@ export function PublicSearch() {
               onChange={(e) => handleChange(e.target.value)}
               onKeyDown={handleKeyDown}
               onBlur={handleBlur}
-              placeholder="搜索..."
-              className="h-8 w-36 rounded-md border bg-background/80 pl-8 pr-7 text-sm outline-none backdrop-blur-sm transition-all placeholder:text-muted-foreground focus:w-48 focus:ring-1 focus:ring-primary sm:w-44 sm:focus:w-56"
+              placeholder="搜索片名..."
+              className="h-9 w-36 rounded-[6px] border border-border bg-background pl-8 pr-7 text-sm outline-none transition-all placeholder:text-muted-foreground focus:w-48 focus:border-focus-teal focus:ring-2 focus:ring-focus-teal/20 sm:w-44 sm:focus:w-56"
             />
             {query && (
               <button
@@ -108,7 +108,7 @@ export function PublicSearch() {
       ) : (
         <button
           onClick={handleToggle}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-mist hover:text-foreground"
           title="搜索"
         >
           <Search className="h-4 w-4" />

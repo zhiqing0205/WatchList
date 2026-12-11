@@ -39,11 +39,13 @@ export default function AdminLayout({
   return (
     <div className="flex h-screen overflow-hidden">
       {/* Desktop sidebar */}
-      <aside className="hidden w-64 flex-shrink-0 border-r bg-card md:flex md:flex-col">
-        <div className="flex h-14 items-center gap-2 border-b px-4 flex-shrink-0">
-          <AppIcon className="h-5 w-5" />
-          <span className="font-semibold">追剧清单</span>
-          <span className="ml-auto text-xs text-muted-foreground">管理后台</span>
+      <aside className="hidden w-64 flex-shrink-0 border-r border-border bg-sidebar md:flex md:flex-col">
+        <div className="flex h-16 items-center gap-2.5 border-b border-border px-4 flex-shrink-0">
+          <AppIcon className="h-6 w-6" />
+          <span className="font-serif text-xl tracking-tight">追剧清单</span>
+          <span className="ml-auto rounded-[2px] border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            ADMIN
+          </span>
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
           {navItems.map((item) => {
@@ -58,10 +60,10 @@ export default function AdminLayout({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "flex items-center gap-3 rounded-[6px] px-3 py-2 text-sm font-medium transition-colors",
                   isActive
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                    ? "bg-coral text-[#FFFDF7]"
+                    : "text-muted-foreground hover:bg-mist hover:text-foreground"
                 )}
               >
                 <item.icon className="h-4 w-4" />
@@ -104,18 +106,18 @@ export default function AdminLayout({
       {/* Mobile slide-out menu */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 border-r bg-card transition-transform duration-200 md:hidden",
+          "fixed inset-y-0 left-0 z-50 w-64 border-r border-border bg-sidebar transition-transform duration-200 md:hidden",
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b px-4">
+        <div className="flex h-14 items-center justify-between border-b border-border px-4">
           <div className="flex items-center gap-2">
-            <AppIcon className="h-5 w-5" />
-            <span className="font-semibold">管理后台</span>
+            <AppIcon className="h-6 w-6" />
+            <span className="font-serif text-lg">追剧清单</span>
           </div>
           <button
             onClick={() => setMobileMenuOpen(false)}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent"
+            className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-mist"
           >
             <X className="h-5 w-5" />
           </button>
@@ -134,10 +136,10 @@ export default function AdminLayout({
                 href={item.href}
                 onClick={() => setMobileMenuOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
+                  "flex items-center gap-3 rounded-[6px] px-3 py-2.5 text-sm font-medium transition-colors",
                   isActive
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                    ? "bg-coral text-[#FFFDF7]"
+                    : "text-muted-foreground hover:bg-mist hover:text-foreground"
                 )}
               >
                 <item.icon className="h-4 w-4" />

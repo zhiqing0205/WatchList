@@ -6,6 +6,7 @@ import { eq, desc, asc, sql, and, like, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { TmdbMediaDetails } from "@/lib/tmdb";
 import { getLastEpisodeFromDetails } from "@/lib/progress";
+import { normalizeDoubanUrl, fetchDoubanRating } from "@/lib/douban";
 
 // Helper: build ORDER BY clause from sort parameters
 // sortOrder DESC is always the primary sort (pinned items first, default 0)
@@ -14,7 +15,7 @@ function buildSortOrder(sortField?: string, sortDir?: string) {
   const secondary = (() => {
     switch (sortField) {
       case "rating":
-        return sql`COALESCE(${mediaItems.rating}, ${mediaItems.voteAverage}, 0) ${dir}`;
+        return sql`COALESCE(${mediaItems.doubanRating}, ${mediaItems.voteAverage}, 0) ${dir}`;
       case "episodes":
         return sql`(SELECT COALESCE(tp.total_seasons, 0) FROM tv_progress tp WHERE tp.media_item_id = ${mediaItems.id}) ${dir}`;
       case "date":
@@ -412,6 +413,10 @@ export async function updateMediaItem(
     rating?: number | null;
     notes?: string | null;
     playUrl?: string | null;
+    doubanUrl?: string | null;
+    doubanRating?: number | null;
+    doubanVotes?: number | null;
+    doubanUpdatedAt?: string | null;
     isVisible?: boolean;
     sortOrder?: number;
   }
@@ -421,10 +426,14 @@ export async function updateMediaItem(
   // Get old values for history
   const [old] = await db.select().from(mediaItems).where(eq(mediaItems.id, id)).limit(1);
 
+  const normalizedDoubanUrl =
+    data.doubanUrl !== undefined ? normalizeDoubanUrl(data.doubanUrl) : undefined;
+
   await db
     .update(mediaItems)
     .set({
       ...data,
+      ...(normalizedDoubanUrl !== undefined ? { doubanUrl: normalizedDoubanUrl } : {}),
       status: data.status as "watching" | "completed" | "planned" | "dropped" | "on_hold" | "airing" | "upcoming" | undefined,
       updatedAt: sql`datetime('now')`,
     })
@@ -474,6 +483,17 @@ export async function updateMediaItem(
   if (old && data.rating !== undefined && data.rating !== old.rating) {
     await recordHistory(id, "rating_changed", { from: old.rating, to: data.rating });
     await writeSystemLog("info", "media_edited", `「${old.title}」评分变更: ${old.rating ?? "无"} → ${data.rating ?? "无"}`, { id, field: "rating", from: old.rating, to: data.rating });
+  }
+  if (
+    old &&
+    ((normalizedDoubanUrl !== undefined && normalizedDoubanUrl !== old.doubanUrl) ||
+      (data.doubanRating !== undefined && data.doubanRating !== old.doubanRating))
+  ) {
+    await writeSystemLog("info", "media_edited", `「${old.title}」豆瓣信息更新`, {
+      id,
+      doubanUrl: normalizedDoubanUrl ?? old.doubanUrl,
+      doubanRating: data.doubanRating ?? old.doubanRating,
+    });
   }
 
   revalidateAll(id);
@@ -767,6 +787,34 @@ export async function refetchMediaMetadata(id: number, options?: { silent?: bool
   }
   // All other statuses (watching, completed, on_hold, dropped) are never touched
 
+  // Optionally sync Douban rating if enabled and doubanUrl is configured
+  let doubanUpdate: {
+    doubanRating?: number | null;
+    doubanVotes?: number | null;
+    doubanUpdatedAt?: string;
+  } = {};
+  if (item.doubanUrl) {
+    try {
+      const syncDouban = await getConfigValue("douban_sync_in_cron");
+      if (syncDouban === "true") {
+        const proxyUrl = await getConfigValue("douban_proxy_url");
+        const fetched = await fetchDoubanRating(item.doubanUrl, {
+          mediaType: item.mediaType as "movie" | "tv",
+          proxyUrl,
+        });
+        if (fetched.rating !== null) {
+          doubanUpdate = {
+            doubanRating: fetched.rating,
+            ...(fetched.votes !== null ? { doubanVotes: fetched.votes } : {}),
+            doubanUpdatedAt: new Date().toISOString(),
+          };
+        }
+      }
+    } catch {
+      // Isolated: never fail TMDB metadata refresh because of Douban
+    }
+  }
+
   await db
     .update(mediaItems)
     .set({
@@ -780,6 +828,7 @@ export async function refetchMediaMetadata(id: number, options?: { silent?: bool
       genres,
       originCountry,
       metadataUpdatedAt: sql`datetime('now')`,
+      ...doubanUpdate,
       ...(newStatus ? { status: newStatus as "airing" | "planned" | "upcoming" } : {}),
     })
     .where(eq(mediaItems.id, id));
@@ -906,6 +955,13 @@ export async function getConfigValue(key: string) {
   return row?.value || null;
 }
 
+export async function getPublicDisplayConfig() {
+  const showDouban = await getConfigValue("show_douban_rating");
+  return {
+    showDoubanRating: showDouban !== "false",
+  };
+}
+
 export async function setConfigValue(key: string, value: string) {
   await ensureMigrated();
   const { siteConfig } = await import("@/db/schema");
@@ -917,6 +973,7 @@ export async function setConfigValue(key: string, value: string) {
       set: { value, updatedAt: sql`datetime('now')` },
     });
   revalidatePath("/admin/settings");
+  revalidatePath("/");
 }
 
 // Progress history
@@ -1274,7 +1331,9 @@ async function recordRatingSnapshot(mediaItemId: number, voteAverage: number | n
     }
   }
   return true;
-}export async function refreshAllMetadata(options?: { manual?: boolean }) {
+}
+
+export async function refreshAllMetadata(options?: { manual?: boolean }) {
   await ensureMigrated();
   const allItems = await db
     .select({ id: mediaItems.id, title: mediaItems.title })

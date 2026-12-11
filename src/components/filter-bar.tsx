@@ -2,8 +2,6 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { FILTER_STATUS_OPTIONS } from "@/lib/status";
 import type { Tag } from "@/db/schema";
@@ -27,55 +25,84 @@ export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: bool
       params.delete(key);
     }
     params.delete("page");
-    return `/?${params.toString()}`;
+    const qs = params.toString();
+    return qs ? `/?${qs}` : "/";
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted-foreground mr-1">类型:</span>
-        {typeFilters.map((filter) => (
-          <Link key={filter.value} href={buildUrl("type", filter.value)}>
-            <Badge
-              variant={currentType === filter.value ? "default" : "outline"}
-              className="cursor-pointer"
-            >
-              {filter.label}
-            </Badge>
-          </Link>
-        ))}
-      </div>
-      {!hideStatus && (
+    <div className="rounded-[10px] border border-border bg-card p-4">
+      <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground mr-1">状态:</span>
-          {FILTER_STATUS_OPTIONS.map((filter) => (
-            <Link key={filter.value} href={buildUrl("status", filter.value)}>
-              <Badge
-                variant={currentStatus === filter.value ? "default" : "outline"}
-                className="cursor-pointer"
+          <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+            类型
+          </span>
+          {typeFilters.map((filter) => {
+            const active = currentType === filter.value;
+            return (
+              <Link
+                key={filter.value}
+                href={buildUrl("type", filter.value)}
+                className={cn(
+                  "inline-flex items-center rounded-[6px] border px-3 py-1 text-xs font-medium transition-colors",
+                  active
+                    ? "border-coral bg-coral text-[#FFFDF7]"
+                    : "border-border bg-background/60 text-foreground hover:bg-mist"
+                )}
               >
                 {filter.label}
-              </Badge>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
-      )}
-      {tags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground mr-1">标签:</span>
-          {tags.map((tag) => (
-            <Link key={tag.id} href={`/tags/${tag.slug}`}>
-              <Badge
-                variant="outline"
-                className="cursor-pointer"
-                style={{ borderColor: tag.color || undefined }}
+
+        {!hideStatus && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+            <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              状态
+            </span>
+            {FILTER_STATUS_OPTIONS.map((filter) => {
+              const active = currentStatus === filter.value;
+              return (
+                <Link
+                  key={filter.value}
+                  href={buildUrl("status", filter.value)}
+                  className={cn(
+                    "inline-flex items-center rounded-[6px] border px-3 py-1 text-xs font-medium transition-colors",
+                    active
+                      ? "border-coral bg-coral text-[#FFFDF7]"
+                      : "border-border bg-background/60 text-foreground hover:bg-mist"
+                  )}
+                >
+                  {filter.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+
+        {tags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+            <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              标签
+            </span>
+            {tags.map((tag) => (
+              <Link
+                key={tag.id}
+                href={`/tags/${tag.slug}`}
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-border bg-background/50 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-coral/60 hover:bg-mist hover:text-foreground"
               >
-                {tag.name}
-              </Badge>
-            </Link>
-          ))}
-        </div>
-      )}
+                {tag.color && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: tag.color }}
+                  />
+                )}
+                <span>{tag.name}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

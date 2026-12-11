@@ -146,16 +146,18 @@ export function CastSection({ cast, isLoggedIn }: Props) {
 
   return (
     <>
-      <div className="container mx-auto px-4 pb-8 md:px-10">
-        <h2 className="mb-4 text-lg font-semibold text-white/80">演员</h2>
-        <div className="flex flex-wrap gap-4">
+      <section className="rounded-[10px] border border-border bg-card p-5 sm:p-6">
+        <h2 className="mb-5 border-b border-border/70 pb-2.5 font-serif text-xl font-normal text-foreground">
+          演职人员
+        </h2>
+        <div className="flex flex-wrap gap-5">
           {cast.map((person) => (
             <button
               key={person.id}
               onClick={() => handlePersonClick(person)}
               className="group/actor w-20 cursor-pointer text-center"
             >
-              <div className="relative mx-auto h-20 w-20 overflow-hidden rounded-full bg-muted ring-2 ring-white/10 transition-all duration-300 group-hover/actor:scale-110 group-hover/actor:ring-primary/50">
+              <div className="relative mx-auto h-20 w-20 overflow-hidden rounded-full bg-muted ring-1 ring-border transition-all duration-200 group-hover/actor:scale-105 group-hover/actor:ring-2 group-hover/actor:ring-coral">
                 {person.profile_path ? (
                   <Image
                     src={getImageUrl(person.profile_path, "w185")}
@@ -164,21 +166,21 @@ export function CastSection({ cast, isLoggedIn }: Props) {
                     className="object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-2xl text-muted-foreground">
+                  <div className="flex h-full w-full items-center justify-center font-serif text-2xl text-muted-foreground">
                     {person.name.charAt(0)}
                   </div>
                 )}
               </div>
-              <p className="mt-2 line-clamp-1 text-xs font-medium text-white/80">
+              <p className="mt-2 line-clamp-1 text-xs font-medium text-foreground transition-colors group-hover/actor:text-coral">
                 {person.name}
               </p>
-              <p className="line-clamp-1 text-[10px] text-white/50">
+              <p className="line-clamp-1 text-[10px] text-muted-foreground">
                 {person.character}
               </p>
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
       {/* Filmography dialog */}
       <Dialog

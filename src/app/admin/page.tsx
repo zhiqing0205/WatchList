@@ -90,45 +90,47 @@ export default async function AdminDashboard() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold">仪表盘</h1>
+      <div className="border-b border-border pb-3">
+        <h1 className="font-serif text-3xl tracking-tight">仪表盘</h1>
+      </div>
 
       {/* Stat cards */}
       <div className="grid gap-3 grid-cols-2 sm:gap-4 lg:grid-cols-4">
-        <Card>
+        <Card className="rounded-[10px] border-border">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">影视总数</CardTitle>
-            <BarChart3 className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-xs font-medium text-muted-foreground">影视总数</CardTitle>
+            <BarChart3 className="h-4 w-4 text-coral" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.total}</div>
-            <p className="text-xs text-muted-foreground mt-0.5">剧集 {stats.byType.tv || 0} · 电影 {stats.byType.movie || 0}</p>
+            <div className="font-mono text-2xl font-medium tabular-nums">{stats.total}</div>
+            <p className="mt-0.5 font-mono text-xs text-muted-foreground">剧集 {stats.byType.tv || 0} · 电影 {stats.byType.movie || 0}</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="rounded-[10px] border-border">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">近七日入库</CardTitle>
-            <Plus className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-xs font-medium text-muted-foreground">近七日入库</CardTitle>
+            <Plus className="h-4 w-4 text-ochre" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.recent7dAdded}</div>
+            <div className="font-mono text-2xl font-medium tabular-nums">{stats.recent7dAdded}</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="rounded-[10px] border-border">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">近七日看完</CardTitle>
-            <CheckCircle className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-xs font-medium text-muted-foreground">近七日看完</CardTitle>
+            <CheckCircle className="h-4 w-4 text-sage" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.recent7dCompleted}</div>
+            <div className="font-mono text-2xl font-medium tabular-nums">{stats.recent7dCompleted}</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="rounded-[10px] border-border">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">上次备份</CardTitle>
-            <CloudUpload className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-xs font-medium text-muted-foreground">上次备份</CardTitle>
+            <CloudUpload className="h-4 w-4 text-focus-teal" />
           </CardHeader>
           <CardContent>
-            <div className="text-lg font-bold">
+            <div className="font-mono text-base font-medium">
               {stats.lastBackupTime ? formatDateTimeCST(stats.lastBackupTime) : "未备份"}
             </div>
           </CardContent>
