@@ -4,10 +4,9 @@ import { db, ensureMigrated } from "@/db";
 import { mediaItems, tvProgress, movieProgress, mediaTags, tags, progressHistory, systemLogs, ratingHistory } from "@/db/schema";
 import { eq, desc, asc, sql, and, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import type { TmdbMediaDetails } from "@/lib/tmdb";
+import { addMediaFromTmdb } from "@/lib/add-media";
 import { getLastEpisodeFromDetails, computeTvWatchedInfo } from "@/lib/progress";
 import { after } from "next/server";
-import { isTmdbAiring, isUpcoming } from "@/lib/metadata";
 import { configValues, writeSystemLog } from "@/lib/activity";
 import { matchNewItem } from "@/lib/douban-sync";
 
@@ -15,87 +14,6 @@ import { getMediaItem } from "@/lib/catalog";
 import { invalidateCatalog, revalidateAll } from "@/lib/invalidate";
 import { requireAdmin } from "@/lib/admin";
 import { changeMedia, type MediaChanges } from "@/lib/change-media";
-
-async function addMediaFromTmdb(
-  details: TmdbMediaDetails,
-  mediaType: "movie" | "tv"
-) {
-  await requireAdmin();
-  await ensureMigrated();
-  const title = details.title || details.name || "Unknown";
-  const originalTitle = details.original_title || details.original_name;
-  const releaseDate = details.release_date || details.first_air_date;
-  const genres = JSON.stringify(details.genres.map((g) => g.name));
-  const originCountry = details.origin_country?.[0] || null;
-  const initialStatus = isTmdbAiring(mediaType, details.status, releaseDate)
-    ? "airing"
-    : isUpcoming(releaseDate)
-      ? "upcoming"
-      : "planned";
-
-  const existing = await db
-    .select()
-    .from(mediaItems)
-    .where(eq(mediaItems.tmdbId, details.id))
-    .limit(1);
-
-  if (existing.length > 0) {
-    return { error: "该影视已在库中", id: existing[0].id };
-  }
-
-  const [inserted] = await db
-    .insert(mediaItems)
-    .values({
-      tmdbId: details.id,
-      mediaType,
-      title,
-      originalTitle,
-      overview: details.overview,
-      posterPath: details.poster_path,
-      backdropPath: details.backdrop_path,
-      releaseDate,
-      voteAverage: details.vote_average,
-      genres,
-      originCountry,
-      status: initialStatus,
-    })
-    .returning();
-
-  const progress = mediaType === "tv"
-    ? db.insert(tvProgress).values({
-        mediaItemId: inserted.id,
-        totalSeasons: details.number_of_seasons || 1,
-        seasonDetails: details.seasons ? JSON.stringify(details.seasons.map(({ season_number, episode_count, name }) => ({
-          season_number, episode_count, name,
-        }))) : null,
-      })
-    : db.insert(movieProgress).values({ mediaItemId: inserted.id });
-  const genresToAdd = details.genres.map(genre => ({
-    name: genre.name, slug: genre.name.toLowerCase().replace(/\s+/g, "-").replace(/[^\w-]/g, "") || `genre-${genre.id}`,
-  }));
-  const extra = [];
-  if (genresToAdd.length) {
-    extra.push(db.insert(tags).values(genresToAdd).onConflictDoNothing());
-    extra.push(db.insert(mediaTags).select(
-      db.select({ mediaItemId: sql<number>`${inserted.id}`.as("media_item_id"), tagId: tags.id })
-        .from(tags).where(inArray(tags.slug, genresToAdd.map(g => g.slug)))
-    ));
-  }
-  if (details.vote_average > 0) extra.push(db.insert(ratingHistory).values({
-    mediaItemId: inserted.id, voteAverage: details.vote_average, source: "tmdb",
-  }));
-  await db.batch([
-    progress, ...extra,
-    db.insert(progressHistory).values({ mediaItemId: inserted.id, action: "added", detail: JSON.stringify({ title, mediaType }) }),
-    db.insert(systemLogs).values({ action: "media_added", message: `添加影视「${title}」`, detail: JSON.stringify({ mediaType, tmdbId: details.id }) }),
-  ]);
-  revalidateAll();
-  after(async () => {
-    try { await matchNewItem(inserted.id); }
-    catch { await writeSystemLog("warn", "douban_match", `「${title}」自动匹配暂不可用，可稍后重试`, { id: inserted.id }); }
-  });
-  return { success: true, id: inserted.id };
-}
 
 export async function getMediaItemById(id: number) {
   await requireAdmin();
@@ -474,7 +392,15 @@ export async function importMediaByTmdbId(
   const { getMediaDetails } = await import("@/lib/tmdb");
   if (!Number.isSafeInteger(tmdbId) || tmdbId < 1 || !["tv", "movie"].includes(mediaType)) throw new Error("无效的 TMDB 条目");
   const details = await getMediaDetails(mediaType, tmdbId, { credits: false });
-  return addMediaFromTmdb(details, mediaType);
+  const result = await addMediaFromTmdb(details, mediaType);
+  if (!result.success) return result;
+  const { id, title } = result;
+  revalidateAll();
+  after(async () => {
+    try { await matchNewItem(id); }
+    catch { await writeSystemLog("warn", "douban_match", `「${title}」自动匹配暂不可用，可稍后重试`, { id }); }
+  });
+  return { success: true as const, id, error: undefined };
 }
 
 // Get system logs with pagination
@@ -486,7 +412,7 @@ export async function getSystemLogs(page = 1, limit = 50, filters?: { level?: st
   if (filters?.action) conditions.push(eq(systemLogs.action, filters.action));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [items, countResult, levelCounts] = await db.batch([
+  const [items, countResult, levelCounts, [latestRepair]] = await db.batch([
     db
       .select()
       .from(systemLogs)
@@ -499,6 +425,8 @@ export async function getSystemLogs(page = 1, limit = 50, filters?: { level?: st
       .select({ level: systemLogs.level, count: sql<number>`count(*)` })
       .from(systemLogs)
       .groupBy(systemLogs.level),
+    db.select({ message: systemLogs.message, createdAt: systemLogs.createdAt }).from(systemLogs)
+      .where(eq(systemLogs.action, "tmdb_relinked")).orderBy(desc(systemLogs.id)).limit(1),
   ]);
   const byLevel: Record<string, number> = {};
   for (const r of levelCounts) byLevel[r.level] = r.count;
@@ -508,6 +436,7 @@ export async function getSystemLogs(page = 1, limit = 50, filters?: { level?: st
     total: countResult[0].count,
     totalPages: Math.ceil(countResult[0].count / limit),
     byLevel,
+    latestRepair,
   };
 }
 

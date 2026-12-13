@@ -1,3 +1,5 @@
+import type { StatusValue } from "./status";
+
 export function readGenres(raw: string | null): string[] {
   if (!raw) return [];
   try {
@@ -33,6 +35,19 @@ export interface TvWatchedInfo {
   isFullyWatched: boolean;
 }
 
+export function inferTvStatus(
+  status: StatusValue,
+  progress: { currentSeason: number; currentEpisode: number },
+  details: string | null
+): StatusValue {
+  if (status === "airing" || status === "upcoming") return status;
+  const last = getLastEpisodeFromDetails(details);
+  const { currentSeason: season, currentEpisode: episode } = progress;
+  if (last.episode > 0 && season === last.season && episode === last.episode) return "completed";
+  if (season === 1 && episode === 0) return "planned";
+  return "watching";
+}
+
 export function computeTvWatchedInfo(
   progress: TvProgressInput
 ): TvWatchedInfo {
@@ -55,11 +70,9 @@ export function computeTvWatchedInfo(
     }
   }
 
-  const isFullyWatched =
-    seasons.length > 0 &&
-    currentSeason === seasons[seasons.length - 1].season_number &&
-    seasons[seasons.length - 1].episode_count > 0 &&
-    currentEpisode >= seasons[seasons.length - 1].episode_count;
+  // An announced season with no episodes yet is not part of the watchable run.
+  const last = seasons.findLast(s => s.episode_count > 0);
+  const isFullyWatched = !!last && currentSeason === last.season_number && currentEpisode >= last.episode_count;
 
   const progressPercent =
     totalEps > 0 ? Math.min(100, Math.round((watchedEps / totalEps) * 100)) : 0;

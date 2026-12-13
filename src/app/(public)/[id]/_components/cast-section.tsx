@@ -146,7 +146,7 @@ export function CastSection({ cast, isLoggedIn }: Props) {
 
   return (
     <>
-      <section className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-6">
+      <section className="rounded-[14px] border border-white/10 bg-white/[.035] p-6">
         <div className="mb-5 flex items-center justify-between border-b border-[#2B3444] pb-3">
           <h2 className="font-display text-lg font-semibold text-[#F5F2E9]">
             演职人员

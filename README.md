@@ -6,7 +6,7 @@
 
 | 类别 | 选择 |
 |------|------|
-| 框架 | Next.js 15 (App Router, TypeScript) |
+| 框架 | Next.js 16 (App Router, TypeScript) |
 | UI | shadcn/ui + Tailwind CSS + Radix UI + Lucide Icons |
 | 数据库 | Turso (libSQL / SQLite) |
 | ORM | Drizzle ORM |
@@ -16,18 +16,29 @@
 ## 功能一览
 
 **前台**
-- 影视列表 — 按类型 (剧集/电影)、状态 (在看/已看/想看…)、标签筛选 + 分页
-- 详情页 — 全宽背景墙、海报、评分、观看进度 (TV S02E05)、播放按钮
-- 标签归档页
-- 暗色/亮色主题切换
+- 首页用全宽剧照展示精选影视，支持触控切换、暂停轮播和按分区排序
+- 可用中文片名或原名搜索，按剧集、电影、观看状态和标签筛选
+- 详情页展示评分趋势、观看进度、观影笔记、演员和播放入口。点「返回片单」可回到刚才浏览的列表
 
 **后台 (`/admin`)**
 - 仪表盘 — 总数、状态分布、最近更新
 - TMDB 搜索 — 搜索并一键添加影视到库
-- 影视管理 — 编辑状态、评分、笔记、播放链接、可见性
+- 影视管理 — 点片名或海报打开编辑弹窗，一次保存进度、状态、评分、笔记、链接、标签和可见性
+- 排序 — 支持修改时间、添加时间、播出时间、片名、个人评分、TMDB 评分、豆瓣评分、集数和进度。默认按修改时间倒序，置顶优先
+- 加载与刷新 — 搜索、筛选及排序在本地完成。列表分段加载，同一标签页刷新会恢复筛选、已加载数量和滚动位置
 - 剧集进度 — 季/集选择器 + 可视化集数网格
 - 标签管理 — 增删改 + 颜色选择
-- 系统设置 — KV 键值配置
+- 系统设置 — 豆瓣匹配和评分同步、备份与恢复
+
+### 数据同步
+
+在「影视管理」使用「同步」更新整库，勾选条目后可「更新所选」。任务分批执行，点停止后会完成当前批次。列表旁的刷新按钮只重读片库。
+
+「补齐豆瓣链接」只处理缺少链接的条目。自动匹配核对片名或原名、首播年份、类型和可用地区信息。剧集还会比对第一季集数。候选冲突、年份缺失或无法确认分季时保留空白。在「缺豆瓣链接」列表（`/admin/library?douban=missing`）中打开编辑弹窗，点「自动匹配」核对候选，也可直接粘贴豆瓣条目链接或数字 ID。
+
+Vercel 每天北京时间 00:00 触发同步。默认新入库时尝试匹配豆瓣，每晚再检查最多 4 个缺链条目，轮询最多 8 个到期评分。外部服务限流时暂停本轮请求并保留原数据。自动匹配和定时评分同步均可在系统设置里关闭。
+
+TMDB 返回 404 时，系统只在原名、地区、类型、首播日期（允许相差一天）和剧集总集数均相符，且只有一个候选时更换编号。无法确认的条目会保留原记录，定时任务 7 天后再试。历史警告和修复记录均可在「系统日志」查看。
 
 ## 快速开始
 
@@ -39,7 +50,7 @@ pnpm install
 
 ### 2. 配置环境变量
 
-复制 `.env.example` 为 `.env.local` 并填写：
+复制 `.env.example` 为 `.env.local` 后填写配置。
 
 ```bash
 cp .env.example .env.local
@@ -58,6 +69,9 @@ TURSO_AUTH_TOKEN=                     # Turso 远程连接时需要
 
 # TMDB — 在 https://www.themoviedb.org/settings/api 申请
 TMDB_API_KEY=
+
+# 用于验证 Vercel 定时任务请求
+CRON_SECRET=
 
 # Site
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
@@ -84,12 +98,11 @@ src/
 ├── app/
 │   ├── (auth)/login/          # 登录页
 │   ├── (public)/              # 前台
-│   │   ├── media/             # 影视列表 + 详情
+│   │   ├── [id]/              # 影视详情
 │   │   └── tags/[slug]/       # 标签筛选
 │   ├── admin/                 # 后台管理
-│   │   ├── search/            # TMDB 搜索添加
-│   │   ├── library/           # 影视管理 + 编辑
-│   │   ├── tags/              # 标签管理
+│   │   ├── library/           # 影视管理、搜索、标签、评分历史
+│   │   ├── logs/              # 系统日志
 │   │   └── settings/          # 系统设置
 │   └── api/
 │       ├── auth/              # Auth.js 路由
@@ -97,7 +110,7 @@ src/
 ├── components/                # 业务组件 + shadcn/ui
 ├── db/                        # Drizzle Schema + 客户端
 ├── lib/                       # auth / tmdb / utils
-└── middleware.ts               # 路由保护
+└── proxy.ts                    # 路由保护
 ```
 
 ## 数据库表
@@ -110,12 +123,17 @@ src/
 | `tags` | 标签 |
 | `media_tags` | 影视-标签关联 |
 | `site_config` | 站点配置 (KV) |
+| `progress_history` | 进度和状态变更记录 |
+| `rating_history` | 按来源记录评分变化 |
+| `system_logs` | 操作、同步和修复日志 |
 
 ## 常用命令
 
 ```bash
 pnpm dev            # 开发服务器
 pnpm build          # 生产构建
+pnpm lint           # 静态检查
+pnpm test           # 单元测试，需要 Node.js 22.6 或更高版本
 pnpm db:push        # 推送 Schema 到数据库
 pnpm db:generate    # 生成迁移文件
 pnpm db:studio      # 打开 Drizzle Studio
@@ -124,7 +142,7 @@ pnpm db:studio      # 打开 Drizzle Studio
 ## 部署到 Vercel
 
 1. 在 Vercel 导入仓库
-2. 设置环境变量 (同 `.env.example`)
+2. 设置环境变量 (同 `.env.example`)，生产环境请配置随机 `CRON_SECRET` 以保护定时任务入口
 3. 部署即可 — 构建命令和框架会自动识别
 
 ## License

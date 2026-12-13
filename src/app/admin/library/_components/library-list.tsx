@@ -18,6 +18,7 @@ import { getImageUrl } from "@/lib/tmdb";
 import { STATUS_LABELS } from "@/lib/status";
 import { LIBRARY_SORTS, filterLibrary, sortKey } from "@/lib/library-sort";
 import type { LibraryIndex, LibraryRow } from "@/lib/catalog";
+import { readLibraryTable, type LibraryTable } from "@/lib/library-table";
 import { batchMarkCompleted, batchDelete, batchSetVisibility, togglePin } from "@/app/admin/_actions/media";
 import { TvProgressControl, MovieProgressControl, StatusControl } from "./progress-controls";
 import { LibrarySearch } from "./library-search";
@@ -35,7 +36,8 @@ const iconStyle = "grid size-8 shrink-0 place-items-center rounded-md text-muted
 
 type Change = (changes: Record<string, string>) => void;
 
-export function LibraryList(index: LibraryIndex) {
+export function LibraryList({ table }: { table: LibraryTable }) {
+  const index = useMemo(() => readLibraryTable(table), [table]);
   const params = useSearchParams();
   const query = params.toString();
   const [refreshing, refresh] = useTransition();

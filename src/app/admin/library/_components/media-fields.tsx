@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Loader2, RefreshCw, Search, Save, WandSparkles } from "lucide-react";
+import { ExternalLink, Loader2, Plus, RefreshCw, Search, Save, WandSparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { saveMedia } from "@/app/admin/_actions/media";
 import { STATUS_VALUES, STATUS_LABELS, type StatusValue } from "@/lib/status";
 import { getDoubanSearchUrl, normalizeDoubanUrl } from "@/lib/douban";
-import { readSeasons } from "@/lib/progress";
+import { inferTvStatus, readSeasons } from "@/lib/progress";
 import type { EditItem } from "@/lib/catalog";
 import type { DoubanCandidate } from "@/lib/douban-match";
 import type { Tag } from "@/db/schema";
@@ -41,6 +41,8 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
   const [play, setPlay] = useState(item.playUrl ?? "");
   const [visible, setVisible] = useState(item.isVisible !== false);
   const [ids, setIds] = useState(item.tags.map(t => t.id));
+  const [newTags, setNewTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState("");
   const [url, setUrl] = useState(item.doubanUrl ?? "");
   const [score, setScore] = useState(String(item.doubanRating ?? ""));
   const [votes, setVotes] = useState(String(item.doubanVotes ?? ""));
@@ -49,6 +51,35 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
   const [saving, setSaving] = useState(false);
   const total = seasons.find(s => s.season_number === season)?.episode_count;
   const dirty = () => onDirty?.(true);
+
+  function progress(currentSeason: number, value: string) {
+    setSeason(currentSeason);
+    setEpisode(value);
+    if (value && tv) {
+      const currentEpisode = Number(value);
+      // The last explicit edit wins, including edits after “已看” or “想看”.
+      const initial = status === "upcoming" && currentEpisode > 0 ? "watching" : status;
+      setStatus(inferTvStatus(initial, { currentSeason, currentEpisode }, tv.seasonDetails));
+    }
+    dirty();
+  }
+
+  function pendingTags() {
+    const name = tagDraft.trim();
+    if (!name) return { selected: ids, fresh: newTags };
+    const existing = tags.find(tag => tag.name.toLowerCase() === name.toLowerCase());
+    if (existing) return { selected: [...new Set([...ids, existing.id])], fresh: newTags };
+    const known = newTags.some(tag => tag.toLowerCase() === name.toLowerCase());
+    return { selected: ids, fresh: known ? newTags : [...newTags, name] };
+  }
+
+  function addTag() {
+    const { selected, fresh } = pendingTags();
+    setIds(selected);
+    setNewTags(fresh);
+    setTagDraft("");
+    dirty();
+  }
 
   function updateStatus(value: StatusValue) {
     setStatus(value);
@@ -112,7 +143,9 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
     if (notes !== (item.notes ?? "")) changes.notes = notes || null;
     if (play !== (item.playUrl ?? "")) changes.playUrl = play.trim() || null;
     if (visible !== (item.isVisible !== false)) changes.isVisible = visible;
-    if (ids.length !== item.tags.length || item.tags.some(t => !ids.includes(t.id))) changes.tagIds = ids;
+    const { selected, fresh } = pendingTags();
+    if (selected.length !== item.tags.length || item.tags.some(t => !selected.includes(t.id))) changes.tagIds = selected;
+    if (fresh.length) changes.newTags = fresh;
     const normalized = normalizeDoubanUrl(url);
     if (url.trim() !== (item.doubanUrl ?? "")) {
       if (url.trim() && !normalized) { toast.error("请填写有效的豆瓣条目链接或数字 ID"); return; }
@@ -149,24 +182,22 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
         {tv && <div className="space-y-3">
           <div className="flex items-end gap-3">
             <label className="flex-1 space-y-2"><span>当前季</span>
-              <select className={selectClass} value={season} onChange={event => {
-                setSeason(Number(event.target.value)); setEpisode("0");
-              }}>
+              <select className={selectClass} value={season} onChange={event => progress(Number(event.target.value), "0")}>
                 {(seasons.length ? seasons.map(s => s.season_number) : Array.from({length: tv.totalSeasons || 1}, (_, i) => i + 1)).map(n =>
                   <option value={n} key={n}>第 {n} 季</option>)}
               </select>
             </label>
             <label className="flex-1 space-y-2"><span>已看集数{total ? ` / ${total}` : ""}</span>
-              <Input type="number" required min="0" max={total || undefined} value={episode} onChange={event => setEpisode(event.target.value)} />
+              <Input type="number" required min="0" max={total || undefined} value={episode} onChange={event => progress(season, event.target.value)} />
             </label>
             <Button type="button" variant="secondary" disabled={!!total && Number(episode) >= total}
-              onClick={() => { setEpisode(String(Number(episode) + 1)); dirty(); }}>+1 集</Button>
+              onClick={() => progress(season, String(Number(episode) + 1))}>+1 集</Button>
           </div>
           {!!total && <details open={!onSaved} className="text-xs text-muted-foreground">
             <summary className="cursor-pointer hover:text-foreground">选择集数</summary>
             <div className="mt-2 grid max-h-44 grid-cols-7 gap-1 overflow-y-auto sm:grid-cols-12">
               {Array.from({length: total}, (_, i) => i + 1).map(n =>
-                <button type="button" key={n} onClick={() => { setEpisode(String(n)); dirty(); }}
+                <button type="button" key={n} onClick={() => progress(season, String(n))}
                   className={`h-8 rounded-md ${n <= Number(episode) ? "bg-primary text-primary-foreground" : "bg-muted hover:text-white"}`}>{n}</button>)}
             </div>
           </details>}
@@ -205,8 +236,10 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
           </div>
           {candidates.length > 0 && <div className="space-y-1 rounded-lg border p-2">
             {candidates.map(candidate => <div key={candidate.id} className="flex items-center justify-between gap-2 text-xs">
-              <a target="_blank" rel="noreferrer" href={normalizeDoubanUrl(candidate.id) ?? undefined} className="truncate hover:text-douban">
-                {candidate.title} · {candidate.year || "年份未知"} · {candidate.type === "tv" ? "剧集" : "电影"} <Search size={11} className="inline" />
+              <a target="_blank" rel="noreferrer" href={normalizeDoubanUrl(candidate.id) ?? undefined} className="min-w-0 py-1 hover:text-douban">
+                {candidate.title} · {candidate.year || "年份未知"} · {candidate.type === "tv" ? "剧集" : "电影"}
+                {candidate.episodes ? ` · ${candidate.episodes} 集` : ""} <Search size={11} className="inline" />
+                {candidate.info && <span className="mt-1 line-clamp-2 text-muted-foreground">{candidate.info}</span>}
               </a>
               <Button type="button" size="sm" variant="ghost" onClick={() => choose(candidate)}>选用</Button>
             </div>)}
@@ -227,6 +260,23 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
               onClick={() => { setIds(prev => prev.includes(tag.id) ? prev.filter(id => id !== tag.id) : [...prev, tag.id]); dirty(); }}>
               {tag.name}
             </button>)}
+            {newTags.map(name => <button key={name} type="button" aria-label={`移除新标签${name}`}
+              className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-xs text-primary"
+              onClick={() => setNewTags(prev => prev.filter(tag => tag !== name))}>
+              {name} <X size={12} />
+            </button>)}
+          </div>
+          <div className="flex items-center gap-2">
+            <Input aria-label="新标签" value={tagDraft} disabled={newTags.length >= 20}
+              placeholder="新建标签，保存时生效" maxLength={40}
+              onChange={event => setTagDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (tagDraft.trim()) addTag();
+                }
+              }} />
+            <Button type="button" variant="outline" disabled={!tagDraft.trim()} onClick={addTag}><Plus />添加标签</Button>
           </div>
         </div>
       </fieldset>

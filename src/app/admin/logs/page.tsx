@@ -4,7 +4,8 @@ import Link from "next/link";
 import { getSystemLogs } from "@/app/admin/_actions/media";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Info, AlertTriangle, XCircle } from "lucide-react";
+import { Info, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { formatDateTimeCST } from "@/lib/utils";
 import { LogFeed } from "./_components/log-feed";
 
 const levelConfig: Record<string, { label: string; color: string; bg: string; icon: typeof Info }> = {
@@ -21,7 +22,7 @@ export default async function LogsPage({ searchParams }: Props) {
   const params = await searchParams;
   const level = params.level || undefined;
   const action = params.action || undefined;
-  const { items, total, byLevel } = await getSystemLogs(1, 30, { level, action });
+  const { items, total, byLevel, latestRepair } = await getSystemLogs(1, 30, { level, action });
 
   function filterUrl(key: string, value: string | undefined) {
     const p = new URLSearchParams();
@@ -62,10 +63,20 @@ export default async function LogsPage({ searchParams }: Props) {
         })}
       </div>
 
-      {/* Active filter indicator */}
-      {level && (
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">筛选:</span>
+      {latestRepair && !action && (!level || level === "warn") && (
+        <Link href="/admin/logs?action=tmdb_relinked" className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm hover:bg-primary/10">
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+          <div className="space-y-1.5">
+            <p>最近修复 · {latestRepair.message}</p>
+            <p className="text-xs text-muted-foreground">{formatDateTimeCST(latestRepair.createdAt)} · 历史警告仍保留在日志中</p>
+          </div>
+        </Link>
+      )}
+
+      {(level || action) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">当前筛选</span>
+          {level && (
           <Link href={filterUrl("level", undefined)}>
             <Badge variant="default" className="cursor-pointer gap-1">
               <span className={`h-1.5 w-1.5 rounded-full ${levelConfig[level]?.color}`} />
@@ -73,11 +84,15 @@ export default async function LogsPage({ searchParams }: Props) {
               <span className="ml-1 text-[10px] opacity-70">✕</span>
             </Badge>
           </Link>
+          )}
+          {action && <Link href={filterUrl("action", undefined)}>
+            <Badge className="gap-1">{action === "tmdb_relinked" ? "TMDB 修复记录" : action} ×</Badge>
+          </Link>}
         </div>
       )}
 
       {/* Log feed with infinite scroll */}
-      <LogFeed initialItems={items} total={total} filterLevel={level} filterAction={action} />
+      <LogFeed key={`${level}-${action}-${items[0]?.id}`} initialItems={items} total={total} filterLevel={level} filterAction={action} />
     </div>
   );
 }

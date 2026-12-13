@@ -39,12 +39,12 @@ export function SyncMenu({ rows, selected, onComplete }: {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "更新失败");
-        done += batch.length;
+        done += data.paused && mode === "douban" ? data.checked : batch.length - (data.pending || 0);
         success += data.success;
         failed += data.failed;
         setJob({ mode, done, total: ids.length });
+        if (data.paused) throw new Error(mode === "douban" ? "豆瓣暂不可用，已暂停匹配" : "TMDB 暂不可用，已暂停更新");
         if (data.pending) throw new Error("部分条目尚未处理，请稍后重试");
-        if (data.paused) throw new Error("豆瓣暂不可用，已暂停匹配");
       }
       const message = mode === "douban"
         ? `补齐 ${success} 部，待核对 ${done - success - failed} 部`

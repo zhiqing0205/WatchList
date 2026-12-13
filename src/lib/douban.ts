@@ -1,4 +1,4 @@
-import { matchDouban, parseDoubanSearch, type DoubanTarget } from "./douban-match";
+import { matchDouban, parseDoubanSearch, parseDoubanSuggestions, type DoubanTarget } from "./douban-match";
 
 export interface DoubanFetchResult {
   doubanId: string;
@@ -64,6 +64,14 @@ function applyProxyUrl(targetUrl: string, proxyUrl?: string | null): string {
   return `${proxy.replace(/\/+$/, "")}/${targetUrl}`;
 }
 
+class DoubanUnavailable extends Error {
+  constructor() { super("豆瓣暂不可用，请稍后再试"); }
+}
+
+function checkAvailability(response: Response) {
+  if ([401, 403, 418, 429].includes(response.status)) throw new DoubanUnavailable();
+}
+
 async function fetchFromRexxar(
   doubanId: string,
   mediaType: "movie" | "tv",
@@ -84,8 +92,10 @@ async function fetchFromRexxar(
         signal: AbortSignal.timeout(4500),
         cache: "no-store",
       });
+      checkAvailability(res);
       if (!res.ok) continue;
       const data = await res.json();
+      if (data?.banned) throw new DoubanUnavailable();
       const rawVal = data?.rating?.value;
       const rawCount = data?.rating?.count;
       const rating =
@@ -97,7 +107,8 @@ async function fetchFromRexxar(
       if (rating !== null || votes !== null || data?.title) {
         return { rating, votes, title: data?.title };
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DoubanUnavailable) throw error;
       // Fall through to next strategy
     }
   }
@@ -121,6 +132,7 @@ async function fetchFromHtml(
       signal: AbortSignal.timeout(4500),
       cache: "no-store",
     });
+    checkAvailability(res);
     if (!res.ok) return null;
     const html = await res.text();
 
@@ -152,7 +164,8 @@ async function fetchFromHtml(
     if (rating !== null || votes !== null) {
       return { rating, votes };
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof DoubanUnavailable) throw error;
     return null;
   }
   return null;
@@ -199,9 +212,23 @@ export async function fetchDoubanRating(
   );
 }
 
-export async function searchDouban(target: DoubanTarget, proxyUrl?: string | null) {
-  const query = target.title.trim();
-  const url = "https://m.douban.com/rexxar/api/v2/search/subjects?type=movie&q=" + encodeURIComponent(query);
+export async function searchDouban(target: DoubanTarget, proxyUrl?: string | null, interactive = false) {
+  const query = encodeURIComponent(target.title.trim());
+  // Series suggestions include an episode count. Keep any conflicting
+  // season split in the review list instead of guessing from a shorter card.
+  if (target.mediaType === "tv" && target.firstSeasonEpisodes) {
+    const url = "https://movie.douban.com/j/subject_suggest?q=" + query;
+    const response = await fetch(applyProxyUrl(url, proxyUrl), {
+      headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), cache: "no-store",
+    });
+    if (!response.ok) throw new DoubanUnavailable();
+    const candidates = parseDoubanSuggestions(await response.json());
+    const match = matchDouban(target, candidates);
+    if (!interactive || candidates.some(row => row.type === "tv" && row.year === target.releaseDate?.slice(0, 4))) {
+      return { candidates, match: match?.episodes ? match : null };
+    }
+  }
+  const url = "https://m.douban.com/rexxar/api/v2/search/subjects?type=movie&q=" + query;
   const res = await fetch(applyProxyUrl(url, proxyUrl), {
     headers: { Referer: "https://m.douban.com/", Accept: "application/json" },
     signal: AbortSignal.timeout(5500),
@@ -209,5 +236,8 @@ export async function searchDouban(target: DoubanTarget, proxyUrl?: string | nul
   });
   if (!res.ok) throw new Error(`豆瓣搜索暂不可用（HTTP ${res.status}）`);
   const candidates = parseDoubanSearch(await res.json());
-  return { candidates, match: matchDouban(target, candidates) };
+  const match = matchDouban(target, candidates);
+  // When the seasons cannot be compared the editor can still pick the right
+  // record from the cast and country. The background task leaves it alone.
+  return { candidates, match: target.mediaType === "tv" && (!target.firstSeasonEpisodes || !match?.episodes) ? null : match };
 }

@@ -1,10 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, ensureMigrated } from "@/db";
-import { mediaItems, mediaTags, tvProgress, movieProgress, progressHistory, systemLogs } from "@/db/schema";
+import { mediaItems, mediaTags, tags, tvProgress, movieProgress, progressHistory, systemLogs } from "@/db/schema";
 import { normalizeDoubanUrl } from "@/lib/douban";
-import { STATUS_LABELS, STATUS_VALUES, type StatusValue } from "@/lib/status";
-import { getLastEpisodeFromDetails, readSeasons } from "@/lib/progress";
+import { STATUS_LABELS, STATUS_VALUES } from "@/lib/status";
+import { getLastEpisodeFromDetails, inferTvStatus, readSeasons } from "@/lib/progress";
 
 const editSchema = z.object({
   status: z.enum(STATUS_VALUES).optional(),
@@ -16,27 +16,19 @@ const editSchema = z.object({
   doubanVotes: z.number().int().nonnegative().nullable().optional(),
   isVisible: z.boolean().optional(),
   tagIds: z.array(z.number().int().positive()).optional(),
+  newTags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   tv: z.object({ currentSeason: z.number().int().positive(), currentEpisode: z.number().int().nonnegative() }).optional(),
   watched: z.boolean().optional(),
 }).strict();
 
 export type MediaChanges = z.infer<typeof editSchema>;
 
-function inferTvStatus(status: StatusValue, progress: NonNullable<MediaChanges["tv"]>, details: string | null) {
-  if (status === "airing" || status === "upcoming") return status;
-  const last = getLastEpisodeFromDetails(details);
-  const { currentSeason: season, currentEpisode: episode } = progress;
-  if (last.episode > 0 && season === last.season && episode === last.episode) return "completed";
-  if (season === 1 && episode === 0) return "planned";
-  return "watching";
-}
-
 // One read followed by one atomic write batch. No partial changes if a tag
 // disappeared, and no progress log when only the note or a link changed.
 export async function changeMedia(id: number, input: MediaChanges) {
   const parsed = editSchema.safeParse(input);
   if (!parsed.success || !Number.isSafeInteger(id) || id < 1) return { error: "请检查评分、进度和链接格式" };
-  const { tv, watched, tagIds, status, ...fields } = parsed.data;
+  const { tv, watched, tagIds, newTags, status, ...fields } = parsed.data;
   await ensureMigrated();
   const [row] = await db.select({ item: mediaItems, series: tvProgress, film: movieProgress })
     .from(mediaItems)
@@ -104,6 +96,17 @@ export async function changeMedia(id: number, input: MediaChanges) {
     const unique = [...new Set(tagIds)];
     writes.push(db.delete(mediaTags).where(eq(mediaTags.mediaItemId, id)));
     if (unique.length) writes.push(db.insert(mediaTags).values(unique.map(tagId => ({ tagId, mediaItemId: id }))));
+  }
+  if (newTags?.length) {
+    const names = [...new Set(newTags)];
+    // The tags and associations are part of the same transaction as the edit.
+    // Two concurrent editors using the same new name produce the same slug.
+    const fresh = names.map(name => ({ name, slug: "tag-" + Buffer.from(name).toString("base64url") }));
+    writes.push(db.insert(tags).values(fresh).onConflictDoNothing());
+    writes.push(db.insert(mediaTags).select(
+      db.select({ mediaItemId: sql<number>`${id}`.as("media_item_id"), tagId: tags.id })
+        .from(tags).where(inArray(tags.slug, fresh.map(tag => tag.slug)))
+    ).onConflictDoNothing());
   }
 
   const doubanUrl = fields.doubanUrl === undefined ? item.doubanUrl : normalizeDoubanUrl(fields.doubanUrl);

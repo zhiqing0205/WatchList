@@ -11,7 +11,6 @@ export const CATALOG_TAG = "public-catalog";
 const baseFields = {
   id: media.id,
   title: media.title,
-  originalTitle: media.originalTitle,
   mediaType: media.mediaType,
   posterPath: media.posterPath,
   releaseDate: media.releaseDate,
@@ -27,7 +26,6 @@ const baseFields = {
     totalSeasons: tv.totalSeasons,
     seasonDetails: tv.seasonDetails,
   },
-  movieProgress: { watched: movie.watched, watchedAt: movie.watchedAt },
 };
 
 // Keep private notes and long synopses off the admin list. Everything needed
@@ -37,6 +35,8 @@ export async function getLibraryIndex() {
   const [rows, tagRows, links] = await db.batch([
     db.select({
       ...baseFields,
+      originalTitle: media.originalTitle,
+      movieProgress: { watched: movie.watched },
       isVisible: media.isVisible,
       rating: media.rating,
       createdAt: media.createdAt,
@@ -56,6 +56,7 @@ export async function getLibraryIndex() {
   return {
     rows: rows.map(row => ({
       ...row,
+      originalTitle: row.originalTitle === row.title ? null : row.originalTitle,
       // Only season numbers and lengths are needed by the progress picker.
       tvProgress: row.tvProgress && {
         ...row.tvProgress,
@@ -129,11 +130,9 @@ function publicQuery({ field, dir, mediaType, status, search, tagSlug, page = 1 
     backdropPath: media.backdropPath,
     originCountry: media.originCountry,
     playUrl: media.playUrl,
-    doubanVotes: media.doubanVotes,
     total: sql<number>`count(*) over ()`,
   }).from(media)
     .leftJoin(tv, eq(media.id, tv.mediaItemId))
-    .leftJoin(movie, eq(media.id, movie.mediaItemId))
     .where(and(...conditions))
     .orderBy(desc(media.sortOrder), sql`${sortBy} ${direction} nulls last`, desc(media.id))
     .limit(limit).offset((page - 1) * limit);
@@ -141,17 +140,19 @@ function publicQuery({ field, dir, mediaType, status, search, tagSlug, page = 1 
 
 type PublicRow = Awaited<ReturnType<typeof publicQuery>>[number];
 
-function card({ tvProgress, movieProgress, ...row }: Omit<PublicRow, "total">) {
+function card(row: PublicRow) {
+  const { tvProgress } = row;
   const tvInfo = tvProgress && computeTvWatchedInfo(tvProgress);
   return {
-    ...row,
-    watched: movieProgress?.watched ?? false,
+    id: row.id, title: row.title, mediaType: row.mediaType, status: row.status,
+    releaseDate: row.releaseDate, sortOrder: row.sortOrder, originCountry: row.originCountry,
+    genres: row.genres, overview: row.overview, posterPath: row.posterPath, backdropPath: row.backdropPath,
+    voteAverage: row.voteAverage, doubanRating: row.doubanRating, doubanUrl: row.doubanUrl, playUrl: row.playUrl,
     tv: tvInfo && tvProgress && {
       season: tvProgress.currentSeason ?? 1,
       episode: tvProgress.currentEpisode ?? 0,
       seasons: tvProgress.totalSeasons ?? 1,
       episodes: tvInfo.totalEps,
-      watched: tvInfo.watchedEps,
       percent: tvInfo.progressPercent,
     },
   };
@@ -203,7 +204,7 @@ async function homeCatalog(sorts: Record<string, CatalogSort>) {
   };
 }
 
-const cachedHome = unstable_cache(() => homeCatalog({}), ["home-shelves-v1"], {
+const cachedHome = unstable_cache(() => homeCatalog({}), ["home-shelves-v2"], {
   revalidate: 300,
   tags: [CATALOG_TAG],
 });

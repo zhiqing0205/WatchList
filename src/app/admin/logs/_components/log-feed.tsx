@@ -106,11 +106,6 @@ export function LogFeed({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const hasMore = items.length < total;
 
-  useEffect(() => {
-    setItems(initialItems);
-    setPage(1);
-  }, [initialItems]);
-
   const loadMore = useCallback(async () => {
     if (loading || !hasMore) return;
     setLoading(true);

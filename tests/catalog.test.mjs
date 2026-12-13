@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { matchDouban, parseDoubanSearch } from "../src/lib/douban-match.ts";
+import { matchDouban, parseDoubanSearch, parseDoubanSuggestions } from "../src/lib/douban-match.ts";
 import { replacementId, confirmReplacement } from "../src/lib/metadata-match.ts";
-import { readSeasons, getLastEpisodeFromDetails, computeTvWatchedInfo } from "../src/lib/progress.ts";
+import { readSeasons, getLastEpisodeFromDetails, computeTvWatchedInfo, inferTvStatus } from "../src/lib/progress.ts";
+import { libraryTable, readLibraryTable } from "../src/lib/library-table.ts";
+
+test("the compact library index preserves nullable progress, tags and non-Latin names", () => {
+  const rows = [
+    { id: 56, title: "夜行者", movieProgress: null, tvProgress: { currentSeason: 1 }, tagIds: [2, 5] },
+    { title: "งาน", id: 60, tvProgress: null, movieProgress: { watched: false }, tagIds: [] },
+  ];
+  for (const index of [{ rows, tags: [{ id: 2, name: "悬疑" }] }, { rows: [], tags: [] }]) {
+    assert.deepEqual(readLibraryTable(JSON.parse(JSON.stringify(libraryTable(index)))), index);
+  }
+});
 
 const target = {
   title: "夜行者", originalTitle: "Night Walker", mediaType: "tv",
@@ -20,6 +31,24 @@ test("a TV series must not be linked to the same-name movie or a sequel", () => 
   assert.equal(matchDouban(target, [{ ...hit, title: "夜行者 第二季", subtitle: "Night Walker" }]), null);
   assert.equal(matchDouban(target, [{ ...hit, title: "夜行者2" }]), null);
   assert.equal(matchDouban(target, [{ ...hit, title: "夜行者 第一季" }])?.id, hit.id);
+});
+
+test("title suggestions distinguish films, unknown seasons and a same-year short series", () => {
+  const base = { type: "movie", title: target.title, year: hit.year };
+  const rows = parseDoubanSuggestions([
+    { ...base, id: "12345678", episode: "12" },
+    { ...base, id: "12345679", episode: "65" },
+    { ...base, id: "12345680", episode: "" },
+    { ...base, id: "12345681", type: "celebrity" },
+    { ...base, id: "12345682", title: "其他片名", episode: "unknow" },
+    null,
+  ]);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[2].type, "movie");
+  assert.equal(rows[3].type, "tv");
+  assert.equal(rows[3].episodes, undefined);
+  assert.equal(matchDouban(target, rows)?.id, hit.id);
+  assert.throws(() => parseDoubanSuggestions({ banned: true }));
 });
 
 test("differing years, episode counts, countries or multiple hits require manual review", () => {
@@ -73,5 +102,16 @@ test("episode totals ignore specials and empty seasons, including legacy malform
   assert.equal(stats.totalEps, 18);
   assert.equal(stats.watchedEps, 14);
   assert.equal(stats.progressPercent, 78);
+  assert.equal(stats.isFullyWatched, false);
+  assert.equal(computeTvWatchedInfo({ seasonDetails, currentSeason: 2, currentEpisode: 8, totalSeasons: 3 }).isFullyWatched, true);
   for (const value of [null, "bad json", "{}", "null"]) assert.deepEqual(readSeasons(value), []);
+});
+
+test("changing the episode after selecting completed reflects the last progress choice", () => {
+  const details = JSON.stringify([{ season_number: 1, episode_count: 8 }]);
+  const progress = currentEpisode => ({ currentSeason: 1, currentEpisode });
+  assert.equal(inferTvStatus("completed", progress(4), details), "watching");
+  assert.equal(inferTvStatus("watching", progress(0), details), "planned");
+  assert.equal(inferTvStatus("planned", progress(8), details), "completed");
+  assert.equal(inferTvStatus("airing", progress(2), details), "airing");
 });

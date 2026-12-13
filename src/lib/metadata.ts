@@ -120,9 +120,10 @@ export async function refreshMetadata(ids?: number[], deadline = Infinity) {
     try { return JSON.parse(row.detail ?? "{}").tmdbId; } catch { return null; }
   }));
   let success = 0, failed = 0, repaired = 0, newRatings = 0, skipped = 0, cursor = 0;
+  let paused = false;
   const errors: string[] = [];
   const worker = async () => {
-    while (cursor < rows.length && Date.now() < deadline) {
+    while (!paused && cursor < rows.length && Date.now() < deadline) {
       const { item, seasons } = rows[cursor++];
       if (!manual && recentMisses.has(item.tmdbId)) { skipped++; continue; }
       try {
@@ -139,13 +140,13 @@ export async function refreshMetadata(ids?: number[], deadline = Infinity) {
         if (notFound && !recentMisses.has(item.tmdbId)) {
           await writeSystemLog("warn", "tmdb_missing", `「${item.title}」${reason}，7 天后重试`, { id: item.id, tmdbId: item.tmdbId });
         }
-        if (error instanceof TmdbError && [401, 403, 429].includes(error.status)) break;
+        if (error instanceof TmdbError && [401, 403, 429].includes(error.status)) paused = true;
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, rows.length) }, worker));
   const pending = rows.length - cursor;
-  const result = { total: rows.length, success, failed, skipped, repaired, pending, newRatings, errors: errors.slice(0, 12) };
+  const result = { total: rows.length, success, failed, skipped, repaired, pending, paused, newRatings, errors: errors.slice(0, 12) };
   const message = [`${manual ? "手动" : "定时"}更新 · 成功 ${success} 部`, failed && `失败 ${failed} 部`,
     repaired && `修复 ${repaired} 部`, skipped && `待重试 ${skipped} 部`, pending && `未处理 ${pending} 部`,
     newRatings && `新增 ${newRatings} 条评分历史`].filter(Boolean).join("，");

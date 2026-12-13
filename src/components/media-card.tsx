@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { getImageUrl } from "@/lib/tmdb";
 import { STATUS_LABELS } from "@/lib/status";
 import type { CatalogCard } from "@/lib/catalog";
+import { rememberCatalog, restoreCatalog } from "./catalog-navigation";
 
 export function MediaCard({ item, wide, showStatus, showDoubanRating }: {
   item: CatalogCard;
@@ -26,7 +27,8 @@ export function MediaCard({ item, wide, showStatus, showDoubanRating }: {
   const hasDb = showDoubanRating && !!item.doubanRating;
   const artwork = wide && item.backdropPath ? getImageUrl(item.backdropPath, "w780") : getImageUrl(item.posterPath, "w342");
   return (
-    <Link href={`/${item.id}`} prefetch={false} className="group relative block min-w-0 rounded-xl text-white">
+    <Link href={`/${item.id}`} prefetch={false} onNavigate={() => rememberCatalog(item.id)}
+      className="group relative block min-w-0 rounded-xl text-white">
       <div className={`relative overflow-hidden rounded-xl bg-white/[.055] transition-shadow group-hover:ring-1 group-hover:ring-primary/50 ${wide ? "aspect-video" : "aspect-[2/3]"}`}>
         <Image src={artwork} alt="" fill
           sizes={wide ? "(max-width: 640px) 82vw, (max-width: 1024px) 45vw, 30vw" : "(max-width: 639px) 43vw, (max-width: 900px) 24vw, 16vw"}
@@ -68,6 +70,10 @@ export function MediaGrid({ items, shelf, wide, deferred = false, showDoubanRati
   showDoubanRating?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(restoreCatalog);
+    return () => cancelAnimationFrame(frame);
+  }, [items]);
   const [revealed, setRevealed] = useState(!deferred);
   useEffect(() => {
     if (revealed || !track.current) return;
@@ -107,7 +113,7 @@ export function MediaGrid({ items, shelf, wide, deferred = false, showDoubanRati
       <div ref={track} className={`grid gap-x-3 gap-y-7 sm:gap-x-4 lg:gap-x-5 ${grid} ${shelf ? "cinema-scroll -mx-1 overflow-x-auto p-1" : ""}`}>
         {revealed ? items.map(item => <MediaCard key={item.id} item={item} wide={wide} showStatus={!shelf} showDoubanRating={showDoubanRating} />) :
           items.slice(0, 6).map(item => (
-            <Link prefetch={false} href={`/${item.id}`} key={item.id} className="min-w-0 rounded-xl">
+            <Link prefetch={false} href={`/${item.id}`} onNavigate={() => rememberCatalog(item.id)} key={item.id} className="min-w-0 rounded-xl">
               <div className={`rounded-xl bg-white/5 ${wide ? "aspect-video" : "aspect-[2/3]"}`} />
               <span className={wide ? "sr-only" : "block h-[52px] truncate pt-3 text-sm md:h-14 md:text-base"}>{item.title}</span>
             </Link>

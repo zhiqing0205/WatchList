@@ -24,6 +24,8 @@ export function EditDialog({ row, tags, close }: {
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
     let cancelled = false;
+    // Fetch the form code alongside its data, not after the network round trip.
+    void import("./media-fields").catch(() => {});
     getMediaItemById(row.id)
       .then(data => { if (!cancelled) setItem(data); })
       .catch(() => { if (!cancelled) setItem(null); });

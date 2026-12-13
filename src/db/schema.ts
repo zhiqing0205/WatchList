@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, primaryKey, index } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const mediaItems = sqliteTable("media_items", {
@@ -31,7 +31,9 @@ export const mediaItems = sqliteTable("media_items", {
   createdAt: text("created_at").default(sql`(datetime('now'))`),
   updatedAt: text("updated_at").default(sql`(datetime('now'))`),
   metadataUpdatedAt: text("metadata_updated_at"),
-});
+}, table => [
+  index("media_visibility_status").on(table.isVisible, table.mediaType, table.status, sql`${table.sortOrder} DESC`, sql`${table.releaseDate} DESC`, sql`${table.id} DESC`),
+]);
 
 export const tvProgress = sqliteTable("tv_progress", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -94,7 +96,7 @@ export const progressHistory = sqliteTable("progress_history", {
   action: text("action").notNull(), // 'episode_watched' | 'movie_watched' | 'status_changed' | 'rating_changed'
   detail: text("detail"), // JSON: { from, to, season, episode, ... }
   createdAt: text("created_at").default(sql`(datetime('now'))`),
-});
+}, table => [index("progress_history_item_action").on(table.mediaItemId, table.action)]);
 
 export const systemLogs = sqliteTable("system_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -103,7 +105,7 @@ export const systemLogs = sqliteTable("system_logs", {
   message: text("message").notNull(),
   detail: text("detail"), // JSON
   createdAt: text("created_at").default(sql`(datetime('now'))`),
-});
+}, table => [index("system_logs_latest").on(sql`${table.createdAt} DESC`, sql`${table.id} DESC`)]);
 
 export const ratingHistory = sqliteTable("rating_history", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -113,7 +115,9 @@ export const ratingHistory = sqliteTable("rating_history", {
   voteAverage: real("vote_average").notNull(),
   source: text("source").notNull().default("tmdb"),
   recordedAt: text("recorded_at").default(sql`(datetime('now'))`),
-});
+}, table => [
+  index("rating_item_source_time").on(table.mediaItemId, table.source, sql`${table.recordedAt} DESC`, sql`${table.id} DESC`),
+]);
 
 // Types
 export type MediaItem = typeof mediaItems.$inferSelect;

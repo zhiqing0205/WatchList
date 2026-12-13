@@ -7,20 +7,32 @@ import { Search, X } from "lucide-react";
 export function PublicSearch({ autoFocus = false }: { autoFocus?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
-  const [value, setValue] = useState(params.get("q") ?? "");
+  // Keep the input mounted while the server renders results. A late response
+  // for a shorter query must never replace the next character being typed.
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? params.get("q") ?? "";
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const composing = useRef(false);
 
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
+  useEffect(() => {
+    const reset = () => {
+      if (timer.current) clearTimeout(timer.current);
+      setDraft(null);
+    };
+    window.addEventListener("popstate", reset);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      window.removeEventListener("popstate", reset);
+    };
   }, []);
 
   function search(text: string, now = false) {
-    setValue(text);
+    setDraft(text);
     if (timer.current) clearTimeout(timer.current);
     if (composing.current) return;
     const navigate = () => {
+      timer.current = null;
       const next = new URLSearchParams();
       for (const key of ["type", "status"]) {
         const filter = params.get(key);
@@ -40,10 +52,14 @@ export function PublicSearch({ autoFocus = false }: { autoFocus?: boolean }) {
       event.preventDefault();
       search(value, true);
     }}>
-      <Search className="pointer-events-none absolute left-3.5 size-4 text-white/65" />
+      <Search className="pointer-events-none absolute left-3.5 z-10 size-4 text-white/65" />
       <input ref={input} value={value} autoFocus={autoFocus}
         onChange={event => search(event.target.value)}
-        onCompositionStart={() => { composing.current = true; }}
+        onBlur={() => setDraft(null)}
+        onCompositionStart={() => {
+          composing.current = true;
+          if (timer.current) clearTimeout(timer.current);
+        }}
         onCompositionEnd={event => { composing.current = false; search(event.currentTarget.value); }}
         onKeyDown={event => {
           if (event.key === "Escape" && !composing.current) search("", true);

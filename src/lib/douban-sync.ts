@@ -25,7 +25,7 @@ async function targets(ids: number[]) {
 export async function findDoubanForItem(id: number) {
   const [[item], config] = await Promise.all([targets([id]), configValues(["douban_proxy_url"])]);
   if (!item) return null;
-  return searchDouban(item, config.douban_proxy_url);
+  return searchDouban(item, config.douban_proxy_url, true);
 }
 
 type Target = Awaited<ReturnType<typeof targets>>[number];
@@ -58,7 +58,8 @@ export async function syncDoubanLinks(ids: number[], supplied?: CandidateSet[], 
   const linked: number[] = [];
   let checked = 0, failed = 0, paused = false;
   for (const item of items) {
-    if (item.doubanUrl || !item.releaseDate) continue;
+    if (item.doubanUrl?.trim() || !item.releaseDate) continue;
+    if (!supplied && item.mediaType === "tv" && !item.firstSeasonEpisodes) continue;
     if (checked && !supplied) await delay(2000);
     if (Date.now() >= deadline) break;
     checked++;
@@ -67,7 +68,9 @@ export async function syncDoubanLinks(ids: number[], supplied?: CandidateSet[], 
       candidates = supplied.find(entry => entry.id === item.id)?.candidates ?? [];
     } else {
       try {
-        candidates = (await searchDouban(item, config.douban_proxy_url)).candidates;
+        const result = await searchDouban(item, config.douban_proxy_url);
+        if (!result.match) continue;
+        candidates = result.candidates;
       } catch {
         failed++;
         paused = true;

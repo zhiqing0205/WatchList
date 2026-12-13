@@ -207,6 +207,15 @@
 .cinema-scroll::-webkit-scrollbar { display: none; }
 .cinema-scroll > * { scroll-snap-align: start; }
 .cinema-hero { min-height: clamp(560px, 68svh, 820px); }
+.cinema-detail-light {
+  background: linear-gradient(90deg, rgba(8,9,12,.94), rgba(8,9,12,.73) 42%, rgba(8,9,12,.08) 85%),
+    linear-gradient(180deg, rgba(8,9,12,.4), transparent 22%, rgba(8,9,12,.46) 58%, #0b0c0f 98%);
+}
+@media (max-width: 767px) {
+  .cinema-detail-light {
+    background: linear-gradient(180deg, rgba(8,9,12,.6), rgba(8,9,12,.05) 130px, rgba(8,9,12,.65) 265px, #0b0c0f 390px);
+  }
+}
 .cinema-light {
   background:
     linear-gradient(90deg, rgba(8,9,12,.91), rgba(8,9,12,.62) 25%, rgba(8,9,12,.05) 66%),

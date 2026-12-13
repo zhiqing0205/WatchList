@@ -20,6 +20,7 @@ export function PublicHeader() {
   const [searching, setSearching] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const home = pathname === "/" && !["type", "q", "status", "page", "all"].some(key => params.get(key));
+  const overlay = home || /^\/\d+$/.test(pathname);
   const current = pathname !== "/" ? "" : home ? "/" : params.get("type")
     ? `/?type=${params.get("type")}` : `/?status=${params.get("status")}`;
 
@@ -31,7 +32,7 @@ export function PublicHeader() {
   }, []);
 
   return (
-    <header className={`sticky top-0 z-50 transition-colors duration-300 ${home ? "-mb-16 md:-mb-20" : ""} ${scrolled || searching || !home ? "bg-background/90 shadow-sm backdrop-blur-xl" : "bg-gradient-to-b from-black/45 to-transparent"}`}>
+    <header className={`sticky top-0 z-50 transition-colors duration-300 ${overlay ? "-mb-16 md:-mb-20" : ""} ${scrolled || searching || !overlay ? "bg-background/90 shadow-sm backdrop-blur-xl" : "bg-gradient-to-b from-black/60 to-transparent"}`}>
       <div className="cinema-wrap flex h-16 items-center gap-4 sm:gap-7 md:h-20 lg:gap-12">
         <Link href="/" onClick={() => setSearching(false)} className="flex shrink-0 items-center gap-2.5" aria-label="追剧清单首页">
           <AppIcon className="size-7 text-primary md:size-8" />
@@ -48,7 +49,7 @@ export function PublicHeader() {
         </nav>
         <div className="flex items-center gap-2 sm:gap-4">
           <div className="hidden md:block">
-            <PublicSearch key={params.get("q")} />
+            <PublicSearch />
           </div>
           <button type="button" aria-label={searching ? "关闭搜索" : "打开搜索"} aria-expanded={searching}
             className="grid size-8 place-items-center md:hidden" onClick={() => setSearching(!searching)}>
@@ -63,7 +64,7 @@ export function PublicHeader() {
       </div>
       {searching && (
         <div className="absolute inset-x-0 bg-background/95 px-5 pb-4 md:hidden">
-          <PublicSearch autoFocus key={params.get("q")} />
+          <PublicSearch autoFocus />
         </div>
       )}
     </header>

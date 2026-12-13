@@ -66,17 +66,38 @@ export function parseDoubanSearch(response: unknown): DoubanCandidate[] {
   for (const row of data.subjects.items) {
     const { target_type: type, target } = (row ?? {}) as {
       target_type?: string;
-      target?: { id?: string; title?: string; year?: string; card_subtitle?: string; rating?: { value?: number; count?: number } };
+      target?: { id?: string; title?: string; year?: string; card_subtitle?: string; episodes_count?: number; rating?: { value?: number; count?: number } };
     };
-    if ((type !== "tv" && type !== "movie") || !target?.title || !/^\d{5,12}$/.test(String(target.id))) continue;
+    if ((type !== "tv" && type !== "movie") || typeof target?.title !== "string" || !target.title.trim() || !/^\d{5,12}$/.test(String(target.id))) continue;
     const score = Number(target.rating?.value);
     const votes = Number(target.rating?.count);
+    const episodes = Number(target.episodes_count);
     candidates.push({
       type, id: String(target.id), title: target.title, year: String(target.year ?? ""),
-      info: target.card_subtitle,
+      info: typeof target.card_subtitle === "string" ? target.card_subtitle : undefined,
+      ...(type === "tv" && Number.isSafeInteger(episodes) && episodes > 0 ? { episodes } : {}),
       ...(score > 0 && score <= 10 ? { rating: Math.round(score * 10) / 10 } : {}),
       ...(votes > 0 && Number.isSafeInteger(votes) ? { votes } : {}),
     });
   }
   return candidates;
+}
+
+// Douban's title suggestions use type=movie for both movies and series.
+// A non-empty episode field (including "unknow") identifies a series.
+export function parseDoubanSuggestions(response: unknown): DoubanCandidate[] {
+  if (!Array.isArray(response)) throw new Error("豆瓣搜索暂不可用，请稍后重试");
+  const result: DoubanCandidate[] = [];
+  for (const row of response) {
+    if (row?.type !== "movie" || typeof row.title !== "string" || !row.title.trim() ||
+        !/^\d{5,12}$/.test(String(row.id))) continue;
+    const episodes = Number(row.episode);
+    result.push({
+      id: String(row.id), title: row.title, year: String(row.year ?? ""),
+      type: row.episode ? "tv" : "movie",
+      subtitle: typeof row.sub_title === "string" ? row.sub_title : undefined,
+      ...(Number.isSafeInteger(episodes) && episodes > 0 ? { episodes } : {}),
+    });
+  }
+  return result;
 }

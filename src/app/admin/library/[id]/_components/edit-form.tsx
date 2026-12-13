@@ -50,14 +50,24 @@ interface EditFormProps {
     tags: Tag[];
   };
   allTags: Tag[];
-  cast: CastMember[];
   ratingHistory: { voteAverage: number; recordedAt: string | null }[];
 }
 
-export function MediaEditForm({ item, allTags: initialTags, cast, ratingHistory }: EditFormProps) {
+export function MediaEditForm({ item, allTags: initialTags, ratingHistory }: EditFormProps) {
   const doubanRating = String(item.doubanRating ?? "");
   const doubanVotes = item.doubanVotes;
   const doubanUrl = item.doubanUrl ?? "";
+  const [cast, setCast] = useState<CastMember[]>([]);
+
+  // The editor can be used while the optional cast list is still loading.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/tmdb/details/${item.mediaType}/${item.tmdbId}`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (!controller.signal.aborted) setCast(data?.credits?.cast?.slice(0, 20) ?? []); })
+      .catch(() => { /* Cast is optional. */ });
+    return () => controller.abort();
+  }, [item.mediaType, item.tmdbId]);
 
   // Filmography dialog
   const [selectedPerson, setSelectedPerson] = useState<CastMember | null>(null);

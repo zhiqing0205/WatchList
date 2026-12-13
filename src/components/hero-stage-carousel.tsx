@@ -8,6 +8,7 @@ import type { CatalogCard } from "@/lib/catalog";
 import { STATUS_LABELS } from "@/lib/status";
 import { getImageUrl, getCountryName } from "@/lib/tmdb";
 import { readGenres } from "@/lib/progress";
+import { rememberCatalog } from "./catalog-navigation";
 
 const DURATION = 9000;
 
@@ -120,7 +121,7 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
           </div>
           {slide.overview && <p className="mt-4 line-clamp-2 max-w-lg text-sm leading-6 text-white/75 drop-shadow md:text-[15px] md:leading-7">{slide.overview}</p>}
           <div className="mt-6 flex flex-wrap items-center gap-3 md:mt-7">
-            <Link href={`/${slide.id}`} prefetch={false}
+            <Link href={`/${slide.id}`} prefetch={false} onNavigate={() => rememberCatalog(slide.id)}
               className="inline-flex h-11 items-center gap-3 rounded-full bg-primary px-6 text-sm font-semibold text-black transition-colors hover:bg-[#ffdd95] md:h-12 md:px-7 md:text-[15px]">
               查看详情 <ArrowRight size={17} />
             </Link>

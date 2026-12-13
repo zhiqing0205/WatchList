@@ -13,10 +13,11 @@ import { getImageUrl, getCountryName, getMediaDetails } from "@/lib/tmdb";
 import { formatDoubanVotes } from "@/lib/douban";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Play, ArrowLeft, Star, ExternalLink, MessageSquareQuote } from "lucide-react";
+import { Play, Star, ExternalLink, MessageSquareQuote } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { computeTvWatchedInfo, readGenres } from "@/lib/progress";
-import { STATUS_LABELS, STATUS_BADGE_COLORS } from "@/lib/status";
+import { BackToCatalog } from "@/components/catalog-navigation";
+import { STATUS_LABELS } from "@/lib/status";
 import { CastSection } from "./_components/cast-section";
 import { RatingTrendChart } from "@/components/rating-trend-chart";
 import type { Metadata } from "next";
@@ -95,259 +96,97 @@ export default async function MediaDetailPage({ params }: Props) {
   const hasDoubanRating =
     showDoubanRating && item.doubanRating != null && item.doubanRating > 0;
   const hasTmdbRating = item.voteAverage != null && item.voteAverage > 0;
-  const hasAnyRating = hasDoubanRating || hasTmdbRating;
-
+  const metadata = [
+    item.releaseDate || "未定档", getCountryName(item.originCountry),
+    item.mediaType === "tv" ? "剧集" : "电影", ...genres,
+  ].filter(Boolean).join(" · ");
   return (
-    <div className="cinema-wrap relative space-y-6 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#2B3444] bg-[#141821]/90 px-3.5 py-1.5 font-mono text-xs text-[#F5F2E9] backdrop-blur-sm transition-colors hover:border-[#F2C14E]/60 hover:bg-[#1B2230] hover:text-[#F2C14E]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          返回片单
-        </Link>
-        <div className="flex items-center gap-2 font-mono text-xs text-[#9AA5B6]">
-          <span>{item.mediaType === "tv" ? "剧集" : "电影"}</span>
-          <span>/</span>
-          <span>{item.releaseDate || "时间未定"}</span>
-          {item.originCountry && (
-            <>
-              <span>/</span>
-              <span>{getCountryName(item.originCountry)}</span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Danmaku Cinema Watch Stage */}
-      <section className="relative overflow-hidden rounded-[18px] border border-[#2B3444] bg-[#141821]">
+    <>
+      <section className="relative isolate overflow-hidden">
         {item.backdropPath && (
-          <div className="pointer-events-none absolute inset-0 opacity-80">
-            <Image
-              src={getImageUrl(item.backdropPath, "w1280")}
-              alt=""
-              sizes="95vw"
-              fill
-              className="object-cover"
-              priority
-            />
+          <div className="absolute inset-0 -z-20 max-md:h-[390px]">
+            <Image src={getImageUrl(item.backdropPath, "w1280")} alt="" fill sizes="100vw"
+              className="object-cover object-[58%_30%]" fetchPriority="high" loading="eager" />
           </div>
         )}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(110deg, rgba(11,13,18,0.95) 0%, rgba(20,24,33,0.86) 55%, rgba(11,13,18,0.94) 100%)",
-          }}
-        />
-
-        <div className="relative z-10 flex flex-col gap-7 p-6 sm:p-8 lg:flex-row lg:items-stretch lg:gap-8">
-          {/* Left: Poster */}
-          <div className="mx-auto w-48 shrink-0 md:w-56 lg:mx-0">
-            <div className="relative aspect-[2/3] overflow-hidden rounded-[14px] border border-[#2B3444] bg-[#1B2230] shadow-2xl">
-              <Image
-                src={getImageUrl(item.posterPath)}
-                alt={item.title}
-                sizes="224px"
-                fill
-                className="object-cover"
-                priority
-              />
-            </div>
-          </div>
-
-          {/* Center: Title, Meta, Overview, Actions */}
-          <div className="flex min-w-0 flex-1 flex-col justify-between space-y-5">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
-                    STATUS_BADGE_COLORS[item.status as keyof typeof STATUS_BADGE_COLORS] || "bg-[#2B3444] text-[#F5F2E9]"
-                  }`}
-                >
-                  {STATUS_LABELS[item.status as keyof typeof STATUS_LABELS] || item.status}
-                </span>
-                {genres.map((g) => (
-                  <span
-                    key={g}
-                    className="rounded-full border border-[#2B3444] bg-[#1B2230]/80 px-2.5 py-0.5 text-xs text-[#9AA5B6]"
-                  >
-                    {g}
-                  </span>
-                ))}
-              </div>
-
-              <div>
-                <h1 className="font-display text-3xl font-bold leading-tight tracking-tight text-[#F5F2E9] sm:text-5xl">
-                  {item.title}
-                </h1>
-                {item.originalTitle && item.originalTitle !== item.title && (
-                  <p className="mt-1.5 font-mono text-sm text-[#9AA5B6]">
-                    {item.originalTitle}
-                  </p>
-                )}
-              </div>
-
-              {item.overview && (
-                <p className="max-w-3xl text-sm leading-relaxed text-[#F5F2E9]/85">
-                  {item.overview}
-                </p>
-              )}
-            </div>
-
-            {(item.playUrl || (showDoubanRating && item.doubanUrl)) && (
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                {item.playUrl && (
-                  <a
-                    href={item.playUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-[10px] bg-[#F2C14E] px-5 py-2.5 text-sm font-semibold text-[#0B0D12] transition-colors hover:bg-[#e5b543]"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    立即播放
-                  </a>
-                )}
-                {showDoubanRating && item.doubanUrl && (
-                  <a
-                    href={item.doubanUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-[10px] border border-[#4ADE80]/40 bg-[#4ADE80]/10 px-5 py-2.5 text-sm font-medium text-[#4ADE80] transition-colors hover:bg-[#4ADE80]/20"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    豆瓣主页
-                  </a>
-                )}
+        <div className="cinema-detail-light pointer-events-none absolute inset-0 -z-10" />
+        <div className="cinema-wrap pt-[5.25rem] pb-6 md:pt-28 md:pb-9">
+          <BackToCatalog id={item.id} />
+          <div className={`grid items-end gap-x-5 gap-y-5 md:gap-x-8 md:pt-20 lg:pt-28 ${item.posterPath ? "grid-cols-[82px_minmax(0,1fr)] md:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[210px_minmax(0,1fr)]" : "grid-cols-1"} ${item.backdropPath ? "pt-36" : "pt-10"}`}>
+            {item.posterPath && (
+              <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-white/5 shadow-2xl ring-1 ring-white/20 md:row-span-2 md:rounded-xl">
+                <Image src={getImageUrl(item.posterPath, "w500")} alt={item.title} sizes="(max-width: 767px) 82px, 210px" fill className="object-cover" loading="eager" />
               </div>
             )}
-          </div>
-
-          {/* Right: Dedicated Dual-Rating Scoreboard Panel */}
-          {hasAnyRating && (
-            <div className="flex shrink-0 flex-col justify-center gap-3 border-t border-white/10 pt-5 lg:w-[236px] lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
-              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9AA5B6]">
-                评分概览 · RATINGS
+            <div className="min-w-0 text-white">
+              <div className="mb-2.5 flex flex-wrap items-center gap-3 text-sm tabular-nums md:mb-4">
+                <span className="rounded-full border border-white/25 bg-black/40 px-2.5 py-1 text-xs backdrop-blur-sm">{STATUS_LABELS[item.status]}</span>
+                {hasTmdbRating && <span title={`TMDB ${item.voteAverage!.toFixed(3)}`} className="inline-flex items-center gap-1 font-semibold text-primary">
+                  <Star size={14} fill="currentColor" />{item.voteAverage!.toFixed(1)}<span className="text-[10px]">TMDB</span>
+                </span>}
+                {hasDoubanRating && <span className="font-semibold text-[#78efa6]" title={doubanVotesText ?? undefined}>
+                  豆瓣 {item.doubanRating!.toFixed(1)}
+                </span>}
               </div>
-
-              {hasDoubanRating && (
-                <div className="rounded-[14px] border border-[#4ADE80]/35 bg-[#0B0D12]/80 p-4 backdrop-blur-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#4ADE80]">豆瓣评分</span>
-                    {item.doubanUrl && (
-                      <a
-                        href={item.doubanUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[#4ADE80]/80 hover:text-[#4ADE80]"
-                        title="打开豆瓣页面"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="font-mono text-3xl font-semibold text-[#4ADE80] num">
-                      {item.doubanRating!.toFixed(1)}
-                    </span>
-                    <span className="font-mono text-xs text-[#9AA5B6]">/ 10</span>
-                  </div>
-                  {doubanVotesText && (
-                    <div className="mt-1 font-mono text-[11px] text-[#9AA5B6]">
-                      {doubanVotesText}
-                    </div>
+              <h1 className="font-serif text-3xl leading-[1.2] font-bold tracking-[.04em] break-words drop-shadow-lg md:text-5xl lg:text-6xl">{item.title}</h1>
+              {item.originalTitle && item.originalTitle !== item.title && (
+                <p className="mt-2 text-sm text-white/70 md:text-base">{item.originalTitle}</p>
+              )}
+            </div>
+            <div className="col-span-full max-w-[630px] space-y-4 self-start md:col-span-1">
+              <p className="text-sm leading-relaxed text-white/70">{metadata}</p>
+              {item.overview && <p className="text-sm leading-7 text-white/85 md:text-[15px]">{item.overview}</p>}
+              {(item.playUrl || (showDoubanRating && item.doubanUrl)) && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {item.playUrl && (
+                    <a href={item.playUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-black hover:bg-[#ffdd95]">
+                      <Play className="size-4 fill-current" />立即播放
+                    </a>
                   )}
-                </div>
-              )}
-
-              {hasTmdbRating && (
-                <div className="rounded-[14px] border border-[#F2C14E]/35 bg-[#0B0D12]/80 p-4 backdrop-blur-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#9AA5B6]">TMDB 评分</span>
-                    <Star className="h-3.5 w-3.5 fill-[#F2C14E] text-[#F2C14E]" />
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="font-mono text-3xl font-semibold text-[#F2C14E] num">
-                      {item.voteAverage!.toFixed(1)}
-                    </span>
-                    <span className="font-mono text-xs text-[#9AA5B6]">/ 10</span>
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-[#9AA5B6] num">
-                    精确值 {item.voteAverage!.toFixed(3)}
-                  </div>
+                  {showDoubanRating && item.doubanUrl && (
+                    <a href={item.doubanUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2 rounded-full border border-[#78efa6]/40 bg-[#4ade80]/10 px-5 text-sm font-medium text-[#78efa6] backdrop-blur-md hover:bg-[#4ade80]/20">
+                      豆瓣主页<ExternalLink className="size-4" />
+                    </a>
+                  )}
+                  {hasDoubanRating && doubanVotesText && <span className="text-xs text-white/60">{doubanVotesText}</span>}
                 </div>
               )}
             </div>
-          )}
-        </div>
-
-        {/* Integrated Video-Player Timeline Progress Bar */}
-        <div className="relative z-10 border-t border-[#2B3444] bg-[#0B0D12]/85 px-6 py-4 backdrop-blur-sm">
-          {tvProg && tvInfo ? (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs num">
-                <div className="flex items-center gap-3">
-                  <span className="text-base font-semibold text-[#F2C14E]">
-                    S{String(tvProg.currentSeason).padStart(2, "0")}E
-                    {String(tvProg.currentEpisode).padStart(2, "0")}
+          </div>
+          <div className="mt-9 border-t border-white/15 pt-5 text-sm text-white/70">
+            {tvProg && tvInfo ? (
+              <>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                  <span className="font-medium text-primary">
+                    {tvInfo.isFullyWatched ? "已看完" : tvInfo.watchedEps ? `看到第 ${tvProg.currentSeason || 1} 季第 ${tvProg.currentEpisode || 0} 集` : "尚未开始"}
                   </span>
-                  <span className="text-[#9AA5B6]">
-                    / S{String(tvProg.currentSeason).padStart(2, "0")}E
-                    {String(tvInfo.currentSeasonTotalEpisodes).padStart(2, "0")}
+                  <span className="text-xs md:text-sm">
+                    {tvProg.totalSeasons || 1} 季 · 已看 {tvInfo.watchedEps} / {tvInfo.totalEps || "待定"} 集
+                    <span className="ml-3 text-primary">{watchPercent}%</span>
                   </span>
                 </div>
-                <div className="flex items-center gap-3 text-[#9AA5B6]">
-                  <span>
-                    已看 {tvInfo.watchedEps} / {tvInfo.totalEps} 集 · 共{" "}
-                    {tvProg.totalSeasons || 1} 季
-                  </span>
-                  <span className="rounded-full bg-[#1B2230] px-2 py-0.5 text-[#F2C14E]">
-                    {watchPercent}%
-                  </span>
+                <div role="progressbar" aria-label="观看进度" aria-valuenow={watchPercent} className="h-1 overflow-hidden rounded-full bg-white/15">
+                  <div className="h-full rounded-full bg-primary" style={{ width: `${watchPercent}%` }} />
                 </div>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#2B3444]">
-                <div
-                  className="h-full rounded-full bg-[#F2C14E] shadow-[0_0_10px_rgba(242,193,78,0.6)] transition-all"
-                  style={{ width: `${watchPercent}%` }}
-                />
-              </div>
-            </div>
-          ) : movieProg ? (
-            <div className="flex items-center justify-between font-mono text-xs">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2.5 w-2.5 rounded-full ${
-                    movieProg.watched ? "bg-[#4ADE80]" : "bg-[#9AA5B6]/40"
-                  }`}
-                />
-                <span className={movieProg.watched ? "text-[#4ADE80]" : "text-[#9AA5B6]"}>
-                  {movieProg.watched ? "已观看完整影片" : "尚未观看"}
-                </span>
-              </div>
-              <span className="text-[#9AA5B6]">{watchPercent}%</span>
-            </div>
-          ) : (
-            <div className="font-mono text-xs text-[#9AA5B6]">暂无观看进度记录</div>
-          )}
+              </>
+            ) : movieProg ? (
+              <span className={movieProg.watched ? "text-primary" : ""}>{movieProg.watched ? "已观看完整影片" : "尚未观看"}</span>
+            ) : "暂无观看进度记录"}
+          </div>
         </div>
       </section>
 
-      {/* Lower 12-column content grid */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-8">
+      <div className="cinema-wrap grid gap-6 lg:grid-cols-12">
+        <div className="space-y-6 empty:hidden lg:col-span-8">
           {/* Creator Note card */}
           {item.notes && (
-            <section className="rounded-[14px] border border-[#2B3444] border-l-[3px] border-l-[#F27D62] bg-[#141821] p-6">
+            <section className="rounded-[14px] border border-white/10 border-l-[3px] border-l-primary bg-white/[.035] p-6">
               <div className="mb-3 flex items-center gap-2">
-                <MessageSquareQuote className="h-4 w-4 text-[#F27D62]" />
+                <MessageSquareQuote className="h-4 w-4 text-primary" />
                 <h2 className="font-display text-lg font-semibold text-[#F5F2E9]">
                   观影笔记
                 </h2>
-                <span className="rounded-full bg-[#F27D62]/15 px-2 py-0.5 font-mono text-[10px] text-[#F27D62]">
-                  CREATOR NOTE
-                </span>
+
               </div>
               <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#F5F2E9]/85">
                 {item.notes}
@@ -358,7 +197,7 @@ export default async function MediaDetailPage({ params }: Props) {
           {/* Non-blocking streamed Cast Section */}
           <Suspense
             fallback={
-              <div className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-6">
+              <div className="rounded-[14px] border border-white/10 bg-white/[.035] p-6">
                 <Skeleton className="mb-4 h-6 w-28" />
                 <div className="flex flex-wrap gap-5">
                   {Array.from({ length: 6 }).map((_, i) => (
@@ -380,20 +219,20 @@ export default async function MediaDetailPage({ params }: Props) {
         </div>
 
         {/* Right sidebar */}
-        <div className="space-y-6 lg:col-span-4">
+        <div className="space-y-6 lg:col-span-4 lg:first-of-type:col-span-12 lg:[div:empty+&]:col-span-12">
           {/* Glowing SVG Rating Trend */}
-          <section className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-5">
+          <section className="rounded-[14px] border border-white/10 bg-white/[.035] p-5">
             <div className="mb-3 flex items-center justify-between border-b border-[#2B3444] pb-2.5">
               <h2 className="font-display text-base font-semibold text-[#F5F2E9]">
                 评分轨迹
               </h2>
-              <span className="font-mono text-[11px] text-[#9AA5B6]">趋势变化</span>
+
             </div>
             <RatingTrendChart data={ratingHistoryData} currentRating={item.voteAverage} />
           </section>
 
           {/* Metadata & Tags */}
-          <section className="space-y-4 rounded-[14px] border border-[#2B3444] bg-[#141821] p-5">
+          <section className="space-y-4 rounded-[14px] border border-white/10 bg-white/[.035] p-5">
             <h2 className="border-b border-[#2B3444] pb-2.5 font-display text-base font-semibold text-[#F5F2E9]">
               档案信息
             </h2>
@@ -460,6 +299,6 @@ export default async function MediaDetailPage({ params }: Props) {
           </section>
         </div>
       </div>
-    </div>
+    </>
   );
 }
