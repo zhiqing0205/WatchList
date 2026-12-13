@@ -159,7 +159,16 @@ export async function runDoubanMaintenance(deadline: number) {
     }
     if (seasonsUpdated) invalidateCatalog();
     if (paused || Date.now() >= deadline) return { linked, ...ratings, paused, seasonsUpdated };
+    // Repeatedly inaccessible subjects used to sit at the front of every
+    // daily run. Defer only failed IDs, without pretending a lookup succeeded.
+    // Explicit manual checks remain available immediately.
     const rows = await db.select({ id: media.id }).from(media).where(and(
+      sql`${media.id} NOT IN (
+        SELECT DISTINCT f.value FROM system_logs AS l,
+        json_each(CASE WHEN json_valid(l.detail) THEN l.detail ELSE '{}' END, '$.failures') AS f
+        WHERE l.action IN ('douban_cron_sync', 'douban_ratings') AND l.level = 'warn'
+          AND l.created_at > datetime('now', '-7 days') AND f.type = 'integer'
+      )`,
       sql`coalesce(trim(${media.doubanUrl}), '') != ''`,
       sql`coalesce(${media.doubanUpdatedAt}, '') < ${cutoff}`,
     )).orderBy(asc(media.doubanUpdatedAt), media.id).limit(16 - seasonsUpdated);
