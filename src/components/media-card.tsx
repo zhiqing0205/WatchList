@@ -1,538 +1,129 @@
 "use client";
 
-import { useState, useCallback, useRef, useLayoutEffect, createContext, useContext } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { createPortal } from "react-dom";
-import { getImageUrl, getCountryName } from "@/lib/tmdb";
-import { computeTvWatchedInfo } from "@/lib/progress";
-import { formatDoubanVotes } from "@/lib/douban";
-import { Badge } from "@/components/ui/badge";
-import { ChevronRight, Star, Play, ExternalLink } from "lucide-react";
-import type { MediaItem } from "@/db/schema";
-import { STATUS_LABELS, STATUS_BADGE_COLORS } from "@/lib/status";
+import { ChevronLeft, ChevronRight, Star } from "lucide-react";
+import { getImageUrl } from "@/lib/tmdb";
+import { STATUS_LABELS } from "@/lib/status";
+import type { CatalogCard } from "@/lib/catalog";
 
-interface TvProgressInfo {
-  currentSeason: number | null;
-  currentEpisode: number | null;
-  totalSeasons: number | null;
-  seasonDetails: string | null;
-}
-
-interface MovieProgressInfo {
-  watched: boolean | null;
-  watchedAt: string | null;
-}
-
-export type MediaCardItem = MediaItem & {
-  tvProgress?: TvProgressInfo | null;
-  movieProgress?: MovieProgressInfo | null;
-};
-
-const GridHoverContext = createContext<{
-  hoveredId: number | null;
-  onHoverStart: (id: number, el: HTMLElement) => void;
-  onHoverEnd: () => void;
-}>({ hoveredId: null, onHoverStart: () => {}, onHoverEnd: () => {} });
-
-function computeWatchPercent(item: MediaCardItem): number {
-  if (item.mediaType === "movie") {
-    return item.movieProgress?.watched ? 100 : 0;
-  }
-  if (item.mediaType === "tv" && item.tvProgress) {
-    return computeTvWatchedInfo(item.tvProgress).progressPercent;
-  }
-  return 0;
-}
-
-function getTvStats(tvProgress: TvProgressInfo | null | undefined) {
-  if (!tvProgress) return null;
-  const seasonDetails: { season_number: number; episode_count: number }[] =
-    tvProgress.seasonDetails ? JSON.parse(tvProgress.seasonDetails) : [];
-  const seasons = seasonDetails.filter((s) => s.season_number > 0);
-  const totalSeasons = seasons.length || tvProgress.totalSeasons || 0;
-  const totalEpisodes = seasons.reduce(
-    (sum, s) => sum + (s.episode_count || 0),
-    0
-  );
-  return { totalSeasons, totalEpisodes };
-}
-
-const PREVIEW_DELAY = 380;
-
-export function MediaCard({
-  item,
-  showDoubanRating = true,
-}: {
-  item: MediaCardItem;
-  showDoubanRating?: boolean;
+export function MediaCard({ item, wide, showStatus, showDoubanRating }: {
+  item: CatalogCard;
+  wide?: boolean;
+  showStatus?: boolean;
+  showDoubanRating: boolean;
 }) {
-  const watchPercent = computeWatchPercent(item);
-  const tvStats =
-    item.mediaType === "tv" ? getTvStats(item.tvProgress) : null;
-  const tmdbRating =
-    item.voteAverage != null && item.voteAverage > 0
-      ? parseFloat(item.voteAverage.toFixed(1))
-      : null;
-  const doubanRating =
-    showDoubanRating && item.doubanRating != null && item.doubanRating > 0
-      ? parseFloat(item.doubanRating.toFixed(1))
-      : null;
-  const countryName = getCountryName(item.originCountry);
-
-  const { hoveredId, onHoverStart, onHoverEnd } = useContext(GridHoverContext);
-  const isHovered = hoveredId === item.id;
-
-  const cardRef = useRef<HTMLAnchorElement>(null);
-
-  const handleMouseEnter = useCallback(() => {
-    if (cardRef.current) {
-      onHoverStart(item.id, cardRef.current);
-    }
-  }, [item.id, onHoverStart]);
-
-  const handleMouseLeave = useCallback(() => {
-    onHoverEnd();
-  }, [onHoverEnd]);
-
-  const isPinned = (item.sortOrder || 0) > 0;
-
+  const tv = item.tv;
+  const progress = tv && tv.episode > 0 && item.status !== "completed";
+  const caption = [
+    item.releaseDate?.slice(0, 4),
+    progress ? `看到 S${tv.season} E${tv.episode}`
+      : tv?.episodes ? `${tv.seasons > 1 ? tv.seasons + " 季 " : ""}${tv.episodes} 集`
+      : item.mediaType === "movie" ? "电影" : "剧集",
+    showStatus && STATUS_LABELS[item.status],
+  ].filter(Boolean).join(" · ");
+  const hasDb = showDoubanRating && !!item.doubanRating;
+  const artwork = wide && item.backdropPath ? getImageUrl(item.backdropPath, "w780") : getImageUrl(item.posterPath, "w342");
   return (
-    <Link
-      ref={cardRef}
-      href={`/${item.id}`}
-      className={`group flex flex-col overflow-hidden rounded-[18px] border bg-[#141821] transition-all duration-200 hover:-translate-y-1 hover:bg-[#1B2230] ${
-        isPinned
-          ? "border-[#F2C14E]/60 hover:border-[#F2C14E]"
-          : "border-[#2B3444] hover:border-[#F2C14E]/60"
-      }`}
-      style={{
-        position: "relative",
-        zIndex: isHovered ? 101 : undefined,
-      }}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
-      {/* Full-color poster artwork */}
-      <div className="relative aspect-[2/3] overflow-hidden bg-[#1B2230]">
-        <Image
-          src={getImageUrl(item.posterPath, "w342")}
-          alt={item.title}
-          fill
-          className="object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-        />
-
-        {/* Edge gradients for crisp badge legibility */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#0B0D12]/75 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0B0D12]/85 via-[#0B0D12]/35 to-transparent" />
-
-        {/* Top left: status pill + pin dot */}
-        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
-          <Badge
-            variant="secondary"
-            className={`${STATUS_BADGE_COLORS[item.status as keyof typeof STATUS_BADGE_COLORS]} rounded-full border-0 px-2 py-0.5 text-[10px] font-semibold`}
-          >
-            {STATUS_LABELS[item.status as keyof typeof STATUS_LABELS]}
-          </Badge>
-          {isPinned && (
-            <span
-              className="h-2 w-2 rounded-full bg-[#F2C14E] ring-2 ring-[#0B0D12]"
-              title="置顶"
-            />
-          )}
-        </div>
-
-        {/* Top right: Dual ratings (Douban + TMDB, never personal rating) */}
-        {(doubanRating !== null || tmdbRating !== null) && (
-          <div className="absolute right-2.5 top-2.5 flex flex-col items-end gap-1">
-            {doubanRating !== null && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-[#4ADE80]/45 bg-[#0B0D12]/85 px-2 py-0.5 font-mono text-[11px] font-medium leading-none text-[#4ADE80] backdrop-blur-sm num"
-                title="豆瓣评分"
-              >
-                <span className="font-sans text-[9px] font-semibold">豆</span>
-                {doubanRating.toFixed(1)}
-              </span>
-            )}
-            {tmdbRating !== null && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-[#F2C14E]/45 bg-[#0B0D12]/85 px-2 py-0.5 font-mono text-[11px] font-medium leading-none text-[#F2C14E] backdrop-blur-sm num"
-                title="TMDB 评分"
-              >
-                <Star className="h-2.5 w-2.5 fill-[#F2C14E] text-[#F2C14E]" />
-                {tmdbRating.toFixed(1)}
-              </span>
-            )}
+    <Link href={`/${item.id}`} prefetch={false} className="group relative block min-w-0 rounded-xl text-white">
+      <div className={`relative overflow-hidden rounded-xl bg-white/[.055] transition-shadow group-hover:ring-1 group-hover:ring-primary/50 ${wide ? "aspect-video" : "aspect-[2/3]"}`}>
+        <Image src={artwork} alt="" fill
+          sizes={wide ? "(max-width: 640px) 82vw, (max-width: 1024px) 45vw, 30vw" : "(max-width: 639px) 43vw, (max-width: 900px) 24vw, 16vw"}
+          className="object-cover transition-transform duration-500 group-hover:scale-[1.045]" />
+        <div className={`pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent ${wide ? "h-1/2" : "h-1/4"}`} />
+        {wide && (
+          <div className="absolute inset-x-5 bottom-4 pr-14">
+            <h3 className="truncate text-lg font-semibold tracking-wide group-hover:text-primary md:text-xl">{item.title}</h3>
+            <div className="mt-1.5 truncate text-xs text-white/70">{caption}</div>
           </div>
         )}
-
-        {/* Bottom overlay: country & seasons */}
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between font-mono text-[10px] text-[#F5F2E9]/90">
-          <span className="rounded-full bg-[#0B0D12]/70 px-2 py-0.5 backdrop-blur-sm">
-            {countryName || (item.mediaType === "tv" ? "TV" : "MOVIE")}
-          </span>
-          {item.playUrl && (
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#F2C14E] text-[#0B0D12] opacity-90 transition-transform group-hover:scale-110">
-              <Play className="h-2.5 w-2.5 fill-current" />
-            </span>
-          )}
-        </div>
-
-        {/* Video-player timeline progress bar along bottom edge of poster */}
-        {watchPercent > 0 && (
-          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-[#2B3444]/80">
-            <div
-              className="h-full bg-[#F2C14E] shadow-[0_0_8px_rgba(242,193,78,0.85)] transition-all"
-              style={{ width: `${watchPercent}%` }}
-            />
+        {(hasDb || !!item.voteAverage) && (
+          <div className={`absolute flex flex-wrap items-center justify-end gap-2 text-xs font-semibold text-primary tabular-nums drop-shadow-md ${wide ? "right-4 bottom-4 flex-col items-end" : "right-3 bottom-2.5"}`}>
+            {hasDb && <span className="text-[#78efa6]" title="豆瓣评分">豆 {item.doubanRating!.toFixed(1)}</span>}
+            {!!item.voteAverage && <span className="inline-flex items-center gap-1" title="TMDB 评分"><Star className="size-3 fill-current" />{item.voteAverage.toFixed(1)}</span>}
           </div>
         )}
+        {item.overview && <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-10 pb-4 text-xs leading-5 text-white/85 opacity-0 transition-all duration-300 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 group-hover:translate-y-0 group-hover:opacity-100 lg:block">
+          {wide && <div className="mb-1 font-semibold text-white">{item.title}</div>}
+          <p className="line-clamp-3">{item.overview}</p>
+        </div>}
+        {progress && <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+          <div className="h-full bg-primary" style={{ width: `${tv.percent}%` }} />
+        </div>}
       </div>
-
-      {/* Card Footer */}
-      <div className="flex flex-1 flex-col justify-between gap-1.5 p-3.5">
-        <h3 className="line-clamp-1 font-display text-[15px] font-semibold leading-snug text-[#F5F2E9] transition-colors group-hover:text-[#F2C14E]">
-          {item.title}
-        </h3>
-        <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#9AA5B6] num">
-          <span className="truncate">
-            {item.mediaType === "tv" ? "剧集" : "电影"}
-            {item.releaseDate ? ` · ${item.releaseDate.substring(0, 4)}` : " · 待定"}
-          </span>
-          {item.mediaType === "tv" &&
-          item.tvProgress &&
-          (item.tvProgress.currentEpisode || 0) > 0 ? (
-            <span className="shrink-0 rounded-full bg-[#F27D62]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#F27D62]">
-              S{String(item.tvProgress.currentSeason).padStart(2, "0")}E
-              {String(item.tvProgress.currentEpisode).padStart(2, "0")}
-            </span>
-          ) : tvStats && tvStats.totalEpisodes > 0 ? (
-            <span className="shrink-0 text-[10px]">
-              {tvStats.totalSeasons}季·{tvStats.totalEpisodes}集
-            </span>
-          ) : item.movieProgress?.watched ? (
-            <span className="shrink-0 rounded-full bg-[#4ADE80]/15 px-1.5 py-0.5 text-[10px] text-[#4ADE80]">
-              已看
-            </span>
-          ) : null}
-        </div>
-      </div>
+      {!wide && <div className="pt-3">
+        <h3 className="truncate text-sm font-medium transition-colors group-hover:text-primary md:text-base">{item.title}</h3>
+        <div className="mt-1 truncate text-xs text-white/55">{caption}</div>
+      </div>}
     </Link>
   );
 }
 
-/* ── Preview Popup ──────────────────────────────────── */
-
-function PreviewPopup({
-  item,
-  anchorRect,
-  showDoubanRating = true,
-}: {
-  item: MediaCardItem;
-  anchorRect: DOMRect;
+export function MediaGrid({ items, shelf, wide, deferred = false, showDoubanRating = true }: {
+  items: CatalogCard[];
+  shelf?: boolean;
+  wide?: boolean;
+  deferred?: boolean;
   showDoubanRating?: boolean;
 }) {
-  const popupRef = useRef<HTMLDivElement>(null);
-  const genres: string[] = item.genres ? JSON.parse(item.genres) : [];
-  const tvStats = item.mediaType === "tv" ? getTvStats(item.tvProgress) : null;
-  const countryName = getCountryName(item.originCountry);
-  const tmdbRating =
-    item.voteAverage != null && item.voteAverage > 0 ? item.voteAverage : null;
-  const doubanRating =
-    showDoubanRating && item.doubanRating != null && item.doubanRating > 0
-      ? item.doubanRating
-      : null;
-  const doubanVotesText = formatDoubanVotes(item.doubanVotes);
-
-  useLayoutEffect(() => {
-    const popup = popupRef.current;
-    if (!popup) return;
-
-    const pw = popup.offsetWidth;
-    const ph = popup.offsetHeight;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const gap = 14;
-
-    let left: number;
-    if (anchorRect.right + gap + pw < vw) {
-      left = anchorRect.right + gap;
-    } else if (anchorRect.left - gap - pw > 0) {
-      left = anchorRect.left - gap - pw;
-    } else {
-      left = Math.max(8, (vw - pw) / 2);
-    }
-
-    let top = anchorRect.top + anchorRect.height / 2 - ph / 2;
-    if (top < 12) top = 12;
-    if (top + ph > vh - 12) top = vh - 12 - ph;
-
-    popup.style.top = `${top}px`;
-    popup.style.left = `${left}px`;
-    popup.style.opacity = "1";
-  }, [anchorRect]);
-
-  return createPortal(
-    <div
-      ref={popupRef}
-      className="fixed z-[102] w-[336px] max-w-[42vw] overflow-hidden rounded-[14px] border border-[#2B3444] bg-[#1B2230] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
-      style={{
-        top: -9999,
-        left: -9999,
-        maxHeight: "calc(100vh - 24px)",
-        opacity: 0,
-        transition: "opacity 160ms ease",
-        pointerEvents: "none",
-      }}
-    >
-      {/* Mini widescreen still preview */}
-      {item.backdropPath && (
-        <div className="relative h-28 w-full overflow-hidden bg-[#141821]">
-          <Image
-            src={getImageUrl(item.backdropPath, "w780")}
-            alt=""
-            fill
-            className="object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#1B2230] via-[#1B2230]/40 to-transparent" />
-        </div>
-      )}
-
-      <div className="p-4">
-        <h3 className="font-display text-lg font-bold leading-tight text-[#F5F2E9]">
-          {item.title}
-        </h3>
-        {item.originalTitle && item.originalTitle !== item.title && (
-          <p className="mt-0.5 text-xs text-[#9AA5B6]">{item.originalTitle}</p>
-        )}
-
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#9AA5B6]">
-          <span>{item.mediaType === "tv" ? "剧集" : "电影"}</span>
-          <span className="text-[#2B3444]">·</span>
-          <span>{item.releaseDate || "播出时间未定"}</span>
-          {countryName && (
-            <>
-              <span className="text-[#2B3444]">·</span>
-              <span>{countryName}</span>
-            </>
-          )}
-        </div>
-
-        {genres.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap gap-1">
-            {genres.slice(0, 4).map((g) => (
-              <Badge
-                key={g}
-                variant="outline"
-                className="rounded-full border-[#2B3444] bg-[#141821] px-2 py-0 text-[10px] font-normal text-[#9AA5B6]"
-              >
-                {g}
-              </Badge>
-            ))}
-          </div>
-        )}
-
-        {/* Dual Ratings (Douban + TMDB, never personal rating) */}
-        {(doubanRating !== null || tmdbRating !== null) && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#2B3444] pt-3">
-            {doubanRating !== null && (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#4ADE80]/35 bg-[#4ADE80]/10 px-2.5 py-1">
-                <span className="text-[11px] font-medium text-[#4ADE80]">豆瓣</span>
-                <span className="font-mono text-xs font-semibold text-[#4ADE80] num">
-                  {doubanRating.toFixed(1)}
-                </span>
-                {doubanVotesText && (
-                  <span className="font-mono text-[10px] text-[#9AA5B6]">
-                    {doubanVotesText}
-                  </span>
-                )}
-              </div>
-            )}
-            {tmdbRating !== null && (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#F2C14E]/35 bg-[#F2C14E]/10 px-2.5 py-1">
-                <Star className="h-3 w-3 fill-[#F2C14E] text-[#F2C14E]" />
-                <span className="text-[11px] text-[#9AA5B6]">TMDB</span>
-                <span className="font-mono text-xs font-semibold text-[#F2C14E] num">
-                  {tmdbRating.toFixed(1)}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {(tvStats || item.movieProgress?.watched) && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-xs text-[#9AA5B6]">
-            {tvStats && tvStats.totalEpisodes > 0 && (
-              <span>
-                {tvStats.totalSeasons}季 {tvStats.totalEpisodes}集
-              </span>
-            )}
-            {item.tvProgress && (item.tvProgress.currentEpisode || 0) > 0 && (
-              <span className="rounded-full bg-[#F27D62]/15 px-2 py-0.5 text-[#F27D62]">
-                S{String(item.tvProgress.currentSeason).padStart(2, "0")}
-                E{String(item.tvProgress.currentEpisode).padStart(2, "0")}
-              </span>
-            )}
-            {item.movieProgress?.watched && (
-              <span className="text-[#4ADE80]">已观看</span>
-            )}
-          </div>
-        )}
-
-        {item.overview && (
-          <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-[#9AA5B6]">
-            {item.overview}
-          </p>
-        )}
-
-        {(item.playUrl || (showDoubanRating && item.doubanUrl)) && (
-          <div className="mt-3 flex items-center gap-3 text-xs">
-            {item.playUrl && (
-              <div className="flex items-center gap-1 text-[#F2C14E]">
-                <Play className="h-3 w-3" />
-                <span>可播放</span>
-              </div>
-            )}
-            {showDoubanRating && item.doubanUrl && (
-              <div className="flex items-center gap-1 text-[#4ADE80]">
-                <ExternalLink className="h-3 w-3" />
-                <span>已关联豆瓣</span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body
-  );
-}
-
-/* ── MediaGrid ──────────────────────────────────────── */
-
-export function MediaGrid({
-  items,
-  maxRows,
-  overflowHref,
-  overflowTotal,
-  showDoubanRating = true,
-}: {
-  items: MediaCardItem[];
-  maxRows?: number;
-  overflowHref?: string;
-  overflowTotal?: number;
-  showDoubanRating?: boolean;
-}) {
-  const gridRef = useRef<HTMLDivElement>(null);
-  const [hasOverflow, setHasOverflow] = useState(false);
-
-  const [hoveredId, setHoveredId] = useState<number | null>(null);
-  const [hoveredRect, setHoveredRect] = useState<DOMRect | null>(null);
-  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [showPreview, setShowPreview] = useState(false);
-
-  const hoveredItem = hoveredId !== null ? items.find((i) => i.id === hoveredId) : null;
-
-  const handleHoverStart = useCallback((id: number, el: HTMLElement) => {
-    setHoveredId(id);
-    setHoveredRect(el.getBoundingClientRect());
-    setShowPreview(false);
-    if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
-    previewTimerRef.current = setTimeout(() => {
-      setHoveredRect(el.getBoundingClientRect());
-      setShowPreview(true);
-    }, PREVIEW_DELAY);
-  }, []);
-
-  const handleHoverEnd = useCallback(() => {
-    setHoveredId(null);
-    setShowPreview(false);
-    if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!maxRows || !gridRef.current) return;
-
-    const check = () => {
-      const el = gridRef.current;
-      if (!el || el.children.length === 0) return;
-      const firstTop = (el.children[0] as HTMLElement).offsetTop;
-      let cols = 0;
-      for (let i = 0; i < el.children.length; i++) {
-        if ((el.children[i] as HTMLElement).offsetTop === firstTop) cols++;
-        else break;
+  const track = useRef<HTMLDivElement>(null);
+  const [revealed, setRevealed] = useState(!deferred);
+  useEffect(() => {
+    if (revealed || !track.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        observer.disconnect();
+        setRevealed(true);
       }
-      const capacity = maxRows * cols;
-      setHasOverflow((overflowTotal ?? items.length) > capacity);
-    };
+    }, { rootMargin: "440px 0px" });
+    observer.observe(track.current);
+    return () => observer.disconnect();
+  }, [revealed]);
+  const [edges, setEdges] = useState({ first: true, last: true });
+  useEffect(() => {
+    const el = track.current;
+    if (!el || !shelf || !revealed) return;
+    function update() {
+      if (!el) return;
+      const first = el.scrollLeft < 3;
+      const last = el.scrollLeft + el.clientWidth >= el.scrollWidth - 3;
+      setEdges(old => old.first === first && old.last === last ? old : { first, last });
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    el.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => { el.removeEventListener("scroll", update); observer.disconnect(); };
+  }, [items, shelf, revealed]);
 
-    check();
-
-    const ro = new ResizeObserver(check);
-    ro.observe(gridRef.current);
-    return () => ro.disconnect();
-  }, [maxRows, items.length, overflowTotal]);
-
-  if (items.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-[18px] border border-dashed border-[#2B3444] bg-[#141821]/60 py-20 text-[#9AA5B6]">
-        <p className="font-display text-lg font-semibold text-[#F5F2E9]">暂无影视内容</p>
-        <p className="mt-1 text-sm">稍后再来看看吧</p>
-      </div>
-    );
-  }
-
+  const grid = shelf
+    ? wide
+      ? "grid-flow-col auto-cols-[83%] sm:auto-cols-[calc((100%-1rem)/2)] lg:auto-cols-[calc((100%-2.5rem)/3)]"
+      : "grid-flow-col auto-cols-[42%] sm:auto-cols-[calc((100%-3rem)/4)] lg:auto-cols-[calc((100%-5rem)/5)] xl:auto-cols-[calc((100%-6.25rem)/6)]"
+    : "grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6";
   return (
-    <GridHoverContext.Provider
-      value={{ hoveredId, onHoverStart: handleHoverStart, onHoverEnd: handleHoverEnd }}
-    >
-      <div
-        ref={gridRef}
-        className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-5"
-        style={
-          maxRows
-            ? {
-                gridTemplateRows: `repeat(${maxRows}, auto)`,
-                gridAutoRows: 0,
-                overflow: "hidden",
-              }
-            : undefined
-        }
-      >
-        {items.map((item) => (
-          <MediaCard
-            key={item.id}
-            item={item}
-            showDoubanRating={showDoubanRating}
-          />
-        ))}
+    <div className="relative">
+      <div ref={track} className={`grid gap-x-3 gap-y-7 sm:gap-x-4 lg:gap-x-5 ${grid} ${shelf ? "cinema-scroll -mx-1 overflow-x-auto p-1" : ""}`}>
+        {revealed ? items.map(item => <MediaCard key={item.id} item={item} wide={wide} showStatus={!shelf} showDoubanRating={showDoubanRating} />) :
+          items.slice(0, 6).map(item => (
+            <Link prefetch={false} href={`/${item.id}`} key={item.id} className="min-w-0 rounded-xl">
+              <div className={`rounded-xl bg-white/5 ${wide ? "aspect-video" : "aspect-[2/3]"}`} />
+              <span className={wide ? "sr-only" : "block h-[52px] truncate pt-3 text-sm md:h-14 md:text-base"}>{item.title}</span>
+            </Link>
+          ))}
       </div>
-      {maxRows && hasOverflow && overflowHref && (
-        <div className="mt-5 text-center">
-          <Link
-            href={overflowHref}
-            className="inline-flex items-center gap-1 rounded-full border border-[#2B3444] bg-[#141821] px-4 py-2 font-mono text-xs text-[#9AA5B6] transition-colors hover:border-[#F2C14E]/60 hover:bg-[#1B2230] hover:text-[#F5F2E9]"
-          >
-            查看全部{overflowTotal ? ` ${overflowTotal} 部` : ""}
-            <ChevronRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-      )}
-      {showPreview && hoveredItem && hoveredRect && (
-        <PreviewPopup
-          item={hoveredItem}
-          anchorRect={hoveredRect}
-          showDoubanRating={showDoubanRating}
-        />
-      )}
-      {typeof document !== "undefined" &&
-        createPortal(
-          <div
-            className="pointer-events-none fixed inset-0 z-[100] bg-[#0B0D12]/55 transition-opacity duration-200"
-            style={{ opacity: hoveredId !== null ? 1 : 0 }}
-          />,
-          document.body
-        )}
-    </GridHoverContext.Provider>
+      {shelf && ([-1, 1] as const).map(direction => {
+        if (direction < 0 ? edges.first : edges.last) return null;
+        const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+        return (
+          <button type="button" key={direction} aria-label={direction < 0 ? "向左浏览" : "向右浏览"}
+            className={`absolute top-[44%] hidden size-10 -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-black/75 text-white shadow-md backdrop-blur hover:text-primary md:grid ${direction < 0 ? "-left-5" : "-right-5"}`}
+            onClick={() => { const el = track.current; if (el) el.scrollBy({left: direction * el.clientWidth, behavior: "smooth"}); }}>
+            <Icon size={19} />
+          </button>
+        );
+      })}
+    </div>
   );
 }

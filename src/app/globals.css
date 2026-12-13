@@ -8,7 +8,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-display: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  --font-serif: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", "SimSun", serif;
   --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
   --color-surface: var(--surface);
@@ -59,14 +59,17 @@
 :root,
 .dark {
   color-scheme: dark;
+  --font-space-grotesk: "Avenir Next", "Helvetica Neue";
+  --font-inter: -apple-system, BlinkMacSystemFont, "Segoe UI";
+  --font-jetbrains-mono: "SFMono-Regular", Consolas;
   --radius: 0.625rem;
-  --background: #0B0D12;
+  --background: #0b0c0f;
   --foreground: #F5F2E9;
   --card: #141821;
   --card-foreground: #F5F2E9;
   --popover: #1B2230;
   --popover-foreground: #F5F2E9;
-  --primary: #F2C14E;
+  --primary: #ffcc65;
   --primary-foreground: #0B0D12;
   --secondary: #1B2230;
   --secondary-foreground: #F5F2E9;
@@ -186,4 +189,46 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+@layer base {
+  button:not(:disabled), [role="button"]:not([aria-disabled=true]), select { cursor: pointer; }
+  :focus-visible { outline-color: var(--ring); outline-offset: 3px; }
+}
+.cinema-wrap {
+  width: min(100% - 2 * clamp(20px, 5vw, 92px), 1640px);
+  margin-inline: auto;
+}
+.cinema-scroll {
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x proximity;
+}
+.cinema-scroll::-webkit-scrollbar { display: none; }
+.cinema-scroll > * { scroll-snap-align: start; }
+.cinema-hero { min-height: clamp(560px, 68svh, 820px); }
+.cinema-light {
+  background:
+    linear-gradient(90deg, rgba(8,9,12,.91), rgba(8,9,12,.62) 25%, rgba(8,9,12,.05) 66%),
+    linear-gradient(180deg, rgba(8,9,12,.55), transparent 23%, transparent 55%, rgba(11,12,15,.62) 79%, #0b0c0f 100%);
+}
+.cinema-picture { object-position: 50% 37%; }
+@media (min-width: 900px) {
+  .cinema-picture { width: 90% !important; left: auto !important; mask-image: linear-gradient(90deg, transparent, black 19%); }
+}
+@media (max-width: 767px) {
+  .cinema-hero { min-height: clamp(540px, 70svh, 680px); }
+  .cinema-picture { height: 78% !important; object-position: 55% 35%; mask-image: linear-gradient(black 54%, transparent 100%); }
+  .cinema-light {
+    background: linear-gradient(180deg, rgba(8,9,12,.65), rgba(8,9,12,.04) 20%, rgba(8,9,12,.15) 35%, #0b0c0f 79%),
+      linear-gradient(90deg, rgba(8,9,12,.28), transparent);
+  }
+}
+@keyframes cinema-reveal { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes cinema-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes cinema-drift { from { transform: scale(1); } to { transform: scale(1.042); } }
+@keyframes route-bar { from { width: 10%; } to { width: 92%; } }
+@media (prefers-reduced-motion: no-preference) {
+  .cinema-copy { animation: cinema-reveal .45s ease-out both; }
+  .cinema-drift { animation: cinema-drift 12s ease-out both; }
 }

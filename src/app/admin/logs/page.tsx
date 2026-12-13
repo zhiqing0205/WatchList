@@ -39,7 +39,7 @@ export default async function LogsPage({ searchParams }: Props) {
       </div>
 
       {/* Level summary cards */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {(["info", "warn", "error"] as const).map((lv) => {
           const cfg = levelConfig[lv];
           const LvIcon = cfg.icon;
@@ -47,8 +47,8 @@ export default async function LogsPage({ searchParams }: Props) {
           return (
             <Link key={lv} href={filterUrl("level", level === lv ? undefined : lv)}>
               <Card className={`transition-colors hover:bg-accent/50 ${level === lv ? "ring-2 ring-primary" : ""}`}>
-                <CardContent className="flex items-center gap-3 p-3 sm:p-4">
-                  <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${cfg.bg}`}>
+                <CardContent className="flex items-center gap-2 p-2 sm:gap-3 sm:p-4">
+                  <div className={`hidden size-9 items-center justify-center rounded-lg sm:flex ${cfg.bg}`}>
                     <LvIcon className="h-4 w-4" />
                   </div>
                   <div>

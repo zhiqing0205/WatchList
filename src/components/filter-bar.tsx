@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { cn } from "@/lib/utils";
+import { Tags } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FILTER_STATUS_OPTIONS } from "@/lib/status";
 import type { Tag } from "@/db/schema";
 
@@ -12,97 +13,46 @@ const typeFilters = [
   { value: "movie", label: "电影" },
 ];
 
-export function FilterBar({ tags, hideStatus }: { tags: Tag[]; hideStatus?: boolean }) {
-  const searchParams = useSearchParams();
-  const currentStatus = searchParams.get("status") || "";
-  const currentType = searchParams.get("type") || "";
-
-  function buildUrl(key: string, value: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (value) {
-      params.set(key, value);
-    } else {
-      params.delete(key);
-    }
-    params.delete("page");
-    const qs = params.toString();
-    return qs ? `/?${qs}` : "/";
-  }
-
+export function TagMenu({ tags }: { tags: Tag[] }) {
+  if (!tags.length) return null;
   return (
-    <div className="rounded-[14px] border border-[#2B3444] bg-[#141821] p-4">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#9AA5B6]">
-            类型
-          </span>
-          {typeFilters.map((filter) => {
-            const active = currentType === filter.value;
-            return (
-              <Link
-                key={filter.value}
-                href={buildUrl("type", filter.value)}
-                className={cn(
-                  "inline-flex items-center rounded-full border px-3.5 py-1 text-xs font-medium transition-colors",
-                  active
-                    ? "border-[#F2C14E] bg-[#F2C14E] font-semibold text-[#0B0D12]"
-                    : "border-[#2B3444] bg-[#1B2230] text-[#9AA5B6] hover:border-[#F2C14E]/40 hover:text-[#F5F2E9]"
-                )}
-              >
-                {filter.label}
-              </Link>
-            );
-          })}
-        </div>
+    <Popover>
+      <PopoverTrigger className="inline-flex items-center gap-1.5 py-1 hover:text-primary">
+        <Tags size={15} />标签
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-72 flex-wrap gap-2 border-white/10 bg-[#16181e] p-4 shadow-2xl">
+        {tags.map(tag => <Link key={tag.id} href={`/tags/${tag.slug}`}
+          className="rounded-md bg-white/5 px-3 py-1.5 text-xs text-white/80 hover:bg-primary hover:text-black">{tag.name}</Link>)}
+      </PopoverContent>
+    </Popover>
+  );
+}
 
-        {!hideStatus && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#2B3444]/70 pt-3">
-            <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#9AA5B6]">
-              状态
-            </span>
-            {FILTER_STATUS_OPTIONS.map((filter) => {
-              const active = currentStatus === filter.value;
-              return (
-                <Link
-                  key={filter.value}
-                  href={buildUrl("status", filter.value)}
-                  className={cn(
-                    "inline-flex items-center rounded-full border px-3.5 py-1 text-xs font-medium transition-colors",
-                    active
-                      ? "border-[#F2C14E] bg-[#F2C14E] font-semibold text-[#0B0D12]"
-                      : "border-[#2B3444] bg-[#1B2230] text-[#9AA5B6] hover:border-[#F2C14E]/40 hover:text-[#F5F2E9]"
-                  )}
-                >
-                  {filter.label}
-                </Link>
-              );
-            })}
-          </div>
-        )}
-
-        {tags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-[#2B3444]/70 pt-3">
-            <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#9AA5B6]">
-              标签
-            </span>
-            {tags.map((tag) => (
-              <Link
-                key={tag.id}
-                href={`/tags/${tag.slug}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#2B3444] bg-[#1B2230]/80 px-2.5 py-0.5 text-xs text-[#9AA5B6] transition-colors hover:border-[#F27D62]/60 hover:bg-[#1B2230] hover:text-[#F5F2E9]"
-              >
-                {tag.color && (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: tag.color }}
-                  />
-                )}
-                <span>{tag.name}</span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
+export function FilterBar({ tags }: { tags: Tag[] }) {
+  const params = useSearchParams();
+  function buildUrl(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    next.delete("page");
+    if (!next.has("status") && !next.has("type") && !next.has("q")) next.set("all", "1");
+    return `/?${next}`;
+  }
+  const groups = [
+    { key: "type", filters: typeFilters },
+    { key: "status", filters: FILTER_STATUS_OPTIONS },
+  ];
+  return (
+    <div className="mb-8 flex flex-wrap items-center gap-3 border-b border-white/10 pb-5 text-sm text-white/65 md:gap-6">
+      {groups.map(({key, filters}) => <div key={key} className="cinema-scroll flex max-w-full items-center gap-1 overflow-x-auto">
+        {filters.map(filter => (
+          <Link key={filter.value} href={buildUrl(key, filter.value)}
+            className={`shrink-0 rounded-full px-3 py-1.5 transition-colors ${(params.get(key) || "") === filter.value ? "bg-white/10 font-medium text-primary" : "hover:text-white"}`}>
+            {filter.label}
+          </Link>
+        ))}
+      </div>)}
+      <TagMenu tags={tags} />
     </div>
   );
 }

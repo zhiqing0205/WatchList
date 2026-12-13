@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { refreshAllMetadata } from "@/app/admin/_actions/media";
-import { backupToWebDAV } from "@/app/admin/_actions/backup";
+import { refreshMetadata } from "@/lib/metadata";
+import { runDoubanMaintenance } from "@/lib/douban-sync";
+import { writeSystemLog } from "@/lib/activity";
+import { backupToWebDAV } from "@/lib/backup";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300; // 5 minutes max for free tier
@@ -15,7 +17,12 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await refreshAllMetadata();
+    const start = Date.now();
+    const result = await refreshMetadata(undefined, start + 205_000);
+    const douban = await runDoubanMaintenance(start + 258_000).catch(async () => {
+      await writeSystemLog("warn", "douban_cron_sync", "本次豆瓣同步未完成，其他元数据已保留");
+      return null;
+    });
 
     // Auto-backup after metadata refresh (isolated — failure won't affect cron response)
     let backup: { success: boolean; message: string } | { success: false; message: string } = {
@@ -34,12 +41,13 @@ export async function GET(request: Request) {
     return NextResponse.json({
       ok: true,
       ...result,
+      douban,
       backup,
       timestamp: new Date().toISOString(),
     });
-  } catch (e) {
+  } catch {
     return NextResponse.json(
-      { ok: false, error: e instanceof Error ? e.message : String(e) },
+      { ok: false, error: "元数据任务失败，请查看服务日志" },
       { status: 500 }
     );
   }

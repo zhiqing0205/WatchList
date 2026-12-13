@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,12 +14,11 @@ import {
 } from "@/components/ui/dialog";
 import { Search, Plus, Check, Loader2 } from "lucide-react";
 import { getImageUrl } from "@/lib/tmdb";
-import { addMediaFromTmdb, checkMediaInLibrary } from "@/app/admin/_actions/media";
+import { importMediaByTmdbId, checkMediaInLibrary } from "@/app/admin/_actions/media";
 import { toast } from "sonner";
-import type { TmdbSearchResult, TmdbMediaDetails } from "@/lib/tmdb";
+import type { TmdbSearchResult } from "@/lib/tmdb";
 
 export function AddMediaButton() {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TmdbSearchResult[]>([]);
@@ -37,6 +35,7 @@ export function AddMediaButton() {
       const res = await fetch(
         `/api/tmdb/search?query=${encodeURIComponent(query)}&type=${searchType}`
       );
+      if (!res.ok) throw new Error("TMDB 搜索失败");
       const data = await res.json();
       const filtered =
         data.results?.filter(
@@ -71,16 +70,12 @@ export function AddMediaButton() {
 
     setAddingId(result.id);
     try {
-      const detailsRes = await fetch(`/api/tmdb/details/${type}/${result.id}`);
-      const details: TmdbMediaDetails = await detailsRes.json();
-
-      const res = await addMediaFromTmdb(details, type as "movie" | "tv");
+      const res = await importMediaByTmdbId(result.id, type);
       if (res.error) {
         toast.error(res.error);
       } else {
         toast.success("添加成功");
         setAddedIds((prev) => new Set(prev).add(result.id));
-        router.refresh();
       }
     } catch {
       toast.error("添加失败");
@@ -100,12 +95,12 @@ export function AddMediaButton() {
       }
     }}>
       <DialogTrigger asChild>
-        <Button size="sm" className="sm:size-default">
+        <Button size="sm" aria-label="添加影视" className="h-9">
           <Plus className="h-4 w-4 sm:mr-2" />
           <span className="hidden sm:inline">添加影视</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+      <DialogContent aria-describedby={undefined} className="admin-theme flex max-h-[85dvh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>搜索添加影视</DialogTitle>
         </DialogHeader>

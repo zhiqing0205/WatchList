@@ -11,11 +11,11 @@ interface Props {
 
 export default async function EditMediaPage({ params }: Props) {
   const { id } = await params;
-  const item = await getMediaItemById(Number(id));
+  const [item, allTags, ratingHistoryData] = await Promise.all([
+    getMediaItemById(Number(id)), getAllTags(), getRatingHistory(Number(id)),
+  ]);
 
   if (!item) notFound();
-
-  const allTags = await getAllTags();
 
   // Fetch cast from TMDB
   let cast: { id: number; name: string; character: string; profile_path: string | null }[] = [];
@@ -28,8 +28,6 @@ export default async function EditMediaPage({ params }: Props) {
   } catch {
     // TMDB fetch may fail, cast is optional
   }
-
-  const ratingHistoryData = await getRatingHistory(item.id);
 
   return (
     <div className="space-y-6">

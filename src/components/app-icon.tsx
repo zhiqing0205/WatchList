@@ -5,10 +5,8 @@ export function AppIcon({ className }: { className?: string }) {
       xmlns="http://www.w3.org/2000/svg"
       className={className}
     >
-      <rect width="32" height="32" rx="9" fill="#1B2230" stroke="#2B3444" strokeWidth="1.5" />
-      <path d="M12.5 9.5 L23 16 L12.5 22.5Z" fill="#F2C14E" />
-      <rect x="7" y="25.5" width="18" height="2" rx="1" fill="#2B3444" />
-      <rect x="7" y="25.5" width="11" height="2" rx="1" fill="#F27D62" />
+      <path fill="currentColor" d="M5 3.2C2.9 2 1 3.4 1.5 5.8l2.1 9.9-2.1 10.5C1 28.6 2.9 30 5 28.8l20-11a2 2 0 0 0 0-3.6L5 3.2Z"/>
+      <path d="m17 4 12.1 7a5.8 5.8 0 0 1 0 10L17 28" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/>
     </svg>
   );
 }

@@ -1,84 +1,57 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 
-export function PublicSearch() {
+export function PublicSearch({ autoFocus = false }: { autoFocus?: boolean }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const urlQuery = searchParams.get("q") || "";
-  const [draft, setDraft] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const params = useSearchParams();
+  const [value, setValue] = useState(params.get("q") ?? "");
+  const input = useRef<HTMLInputElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const composing = useRef(false);
 
-  const value = draft ?? urlQuery;
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
 
-  const navigate = useCallback(
-    (next: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (next.trim()) {
-        params.set("q", next.trim());
-      } else {
-        params.delete("q");
+  function search(text: string, now = false) {
+    setValue(text);
+    if (timer.current) clearTimeout(timer.current);
+    if (composing.current) return;
+    const navigate = () => {
+      const next = new URLSearchParams();
+      for (const key of ["type", "status"]) {
+        const filter = params.get(key);
+        if (filter) next.set(key, filter);
       }
-      params.delete("page");
-      const qs = params.toString();
-      router.push(qs ? `/?${qs}` : "/");
-    },
-    [router, searchParams]
-  );
-
-  const handleChange = (next: string) => {
-    setDraft(next);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      navigate(next);
-      setDraft(null);
-    }, 380);
-  };
-
-  const handleClear = () => {
-    setDraft("");
-    if (timerRef.current) clearTimeout(timerRef.current);
-    navigate("");
-    setDraft(null);
-    inputRef.current?.focus();
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape" && value) {
-      handleClear();
-    } else if (e.key === "Enter") {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      navigate(value);
-      setDraft(null);
-    }
-  };
+      if (text.trim()) next.set("q", text.trim());
+      const href = next.size ? `/?${next}` : "/";
+      if (now) router.push(href);
+      else router.replace(href);
+    };
+    if (now) navigate();
+    else timer.current = setTimeout(navigate, 400);
+  }
 
   return (
-    <div className="relative flex w-full max-w-[260px] items-center sm:max-w-[320px]">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-      <input
-        ref={inputRef}
-        value={value}
-        onChange={(e) => handleChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder="搜索片名..."
-        aria-label="搜索片名"
-        className="h-9 w-full rounded-[10px] border border-[#2B3444] bg-[#141821] pl-9 pr-8 text-sm text-[#F5F2E9] outline-none transition-colors placeholder:text-[#9AA5B6]/70 focus:border-[#F2C14E] focus:bg-[#1B2230]"
-      />
-      {value && (
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleClear}
-          aria-label="清空搜索"
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-[#2B3444] hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      )}
-    </div>
+    <form role="search" className="relative flex items-center md:w-52 lg:w-64" onSubmit={event => {
+      event.preventDefault();
+      search(value, true);
+    }}>
+      <Search className="pointer-events-none absolute left-3.5 size-4 text-white/65" />
+      <input ref={input} value={value} autoFocus={autoFocus}
+        onChange={event => search(event.target.value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={event => { composing.current = false; search(event.currentTarget.value); }}
+        onKeyDown={event => {
+          if (event.key === "Escape" && !composing.current) search("", true);
+        }}
+        placeholder="搜索片名或原名" aria-label="搜索片名"
+        className="h-10 w-full rounded-full border border-white/15 bg-black/20 pr-9 pl-10 text-sm text-white backdrop-blur-md transition-colors outline-none placeholder:text-white/55 focus:border-primary/70 focus:bg-black/60" />
+      {value && <button type="button" className="absolute right-3" aria-label="清空搜索"
+        onClick={() => { search("", true); input.current?.focus(); }}><X className="size-4" /></button>}
+    </form>
   );
 }

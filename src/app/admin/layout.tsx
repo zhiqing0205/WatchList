@@ -92,23 +92,21 @@ export default function AdminLayout({
   );
 
   return (
-    <div className="admin-theme flex h-screen overflow-hidden bg-[#0B0F14] text-[#E6EDF3]">
+    <div className="admin-theme flex h-dvh overflow-hidden bg-[#0B0F14] text-[#E6EDF3]">
       {/* Desktop sidebar (248px Home Energy style) */}
-      <aside className="hidden w-[248px] shrink-0 border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 md:flex md:flex-col md:justify-between">
+      <aside className="hidden w-[204px] lg:w-[224px] shrink-0 border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 md:flex md:flex-col md:justify-between">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <AdminPulseIcon className="h-7 w-7 shrink-0" />
             <span className="font-display text-lg font-semibold tracking-tight text-[#E6EDF3]">
               WatchList
             </span>
-            <span className="ml-auto rounded-full border border-[#1F2833] bg-[#11161D] px-2 py-0.5 font-mono text-[10px] text-[#C6FF3D]">
-              PRO
-            </span>
+
           </div>
 
           <nav className="space-y-5">
-            {renderNavSection("Monitor", monitorNav)}
-            {renderNavSection("System", systemNav)}
+            {renderNavSection("片库", monitorNav)}
+            {renderNavSection("系统", systemNav)}
           </nav>
         </div>
 
@@ -160,7 +158,7 @@ export default function AdminLayout({
                 WatchList
               </span>
             </div>
-            <button
+            <button aria-label="关闭导航"
               onClick={() => setMobileMenuOpen(false)}
               className="rounded-[10px] p-1.5 text-[#8B98A8] hover:bg-[#161D26]"
             >
@@ -168,8 +166,8 @@ export default function AdminLayout({
             </button>
           </div>
           <nav className="space-y-5">
-            {renderNavSection("Monitor", monitorNav, () => setMobileMenuOpen(false))}
-            {renderNavSection("System", systemNav, () => setMobileMenuOpen(false))}
+            {renderNavSection("片库", monitorNav, () => setMobileMenuOpen(false))}
+            {renderNavSection("系统", systemNav, () => setMobileMenuOpen(false))}
           </nav>
         </div>
 
@@ -198,7 +196,7 @@ export default function AdminLayout({
       <div className="flex flex-1 flex-col overflow-hidden">
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#1F2833] bg-[#0B0F14]/90 px-4 backdrop-blur-md md:hidden">
           <div className="flex items-center gap-3">
-            <button
+            <button aria-label="打开导航"
               onClick={() => setMobileMenuOpen(true)}
               className="rounded-[10px] p-1.5 text-[#8B98A8] hover:bg-[#161D26]"
             >
@@ -214,7 +212,7 @@ export default function AdminLayout({
             LIVE
           </span>
         </header>
-        <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+        <main id="admin-scroll" className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
           {children}
         </main>
       </div>

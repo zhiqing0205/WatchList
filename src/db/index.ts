@@ -108,25 +108,42 @@ const migrationStatements = [
     \`recorded_at\` text DEFAULT (datetime('now')),
     FOREIGN KEY (\`media_item_id\`) REFERENCES \`media_items\`(\`id\`) ON UPDATE no action ON DELETE cascade
   )`,
+  `CREATE INDEX IF NOT EXISTS \`progress_history_item_action\` ON progress_history (media_item_id, action)`,
+  `CREATE INDEX IF NOT EXISTS \`media_visibility_status\` ON media_items (is_visible, media_type, status, sort_order DESC, release_date DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS \`system_logs_latest\` ON system_logs (created_at DESC, id DESC)`,
   // Add rating source column (tmdb | douban)
   `ALTER TABLE \`rating_history\` ADD COLUMN \`source\` text DEFAULT 'tmdb'`,
+  `CREATE INDEX IF NOT EXISTS \`rating_item_source_time\` ON rating_history (media_item_id, source, recorded_at DESC, id DESC)`,
 ];
 
-let migrated = false;
+// Cold instances share the same schema check, including concurrent renders.
+let migration: Promise<void> | undefined;
 
-export async function ensureMigrated() {
-  if (migrated) return;
-  for (const sql of migrationStatements) {
-    try {
-      await client.execute(sql);
-    } catch (e: unknown) {
-      // Ignore "duplicate column" errors from ALTER TABLE
-      const msg = e instanceof Error ? e.message : String(e);
-      if (!msg.includes("duplicate column")) throw e;
-    }
-  }
-  migrated = true;
+async function migrate() {
+  const { rows } = await client.execute(`
+    SELECT name FROM sqlite_master WHERE type IN ('table', 'index')
+    UNION ALL SELECT 'media_items.' || name FROM pragma_table_info('media_items')
+    UNION ALL SELECT 'rating_history.' || name FROM pragma_table_info('rating_history')
+  `);
+  const existing = new Set(rows.map((row) => String(row.name)));
+  const pending = migrationStatements.filter((statement) => {
+    const [, table, column] = statement.match(/ALTER TABLE `(\w+)` ADD COLUMN `(\w+)`/) ?? [];
+    if (column) return !existing.has(`${table}.${column}`);
+    const name = statement.match(/IF NOT EXISTS `(\w+)`/)?.[1];
+    return !name || !existing.has(name);
+  });
+  if (pending.length) await client.batch(pending, "write");
 }
 
-// Run migration eagerly on module load
-ensureMigrated().catch(console.error);
+export function ensureMigrated() {
+  return (migration ??= migrate()
+    .catch((error) => {
+      // Another cold instance may have committed the same ALTER in the meantime.
+      if (error instanceof Error && /duplicate column/i.test(error.message)) return migrate();
+      throw error;
+    })
+    .catch((error) => {
+      migration = undefined;
+      throw error;
+    }));
+}

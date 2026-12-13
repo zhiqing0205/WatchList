@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { getMediaByTag, getPublicDisplayConfig } from "@/app/admin/_actions/media";
+import { getCatalog } from "@/lib/catalog";
 import { MediaGrid } from "@/components/media-card";
 import { Pagination } from "@/components/pagination";
 import { Badge } from "@/components/ui/badge";
@@ -16,17 +16,13 @@ interface Props {
 export default async function TagPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const sp = await searchParams;
-  const page = Number(sp.page) || 1;
-
-  const [{ items, total, totalPages, tag }, { showDoubanRating }] = await Promise.all([
-    getMediaByTag(slug, page),
-    getPublicDisplayConfig(),
-  ]);
-
+  const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
+  const { items, total, totalPages, tags, showDoubanRating } = await getCatalog({ tagSlug: slug, page, field: "updated" });
+  const tag = tags.find(t => t.slug === slug);
   if (!tag) notFound();
 
   return (
-    <div className="mx-auto max-w-[1500px] px-4 py-8 sm:px-6 lg:px-10">
+    <div className="cinema-wrap py-8">
       <div className="mb-8 flex flex-wrap items-center gap-3 rounded-[14px] border border-[#2B3444] bg-[#141821] p-4 sm:p-5">
         <Link
           href="/"

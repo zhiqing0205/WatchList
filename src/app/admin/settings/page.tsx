@@ -11,10 +11,9 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Save, Loader2, CloudUpload, Download, Upload, Plug } from "lucide-react";
 import { toast } from "sonner";
-import { getSiteConfig, setConfigValue } from "@/app/admin/_actions/media";
+import { getSiteConfig, setConfigValues } from "@/app/admin/_actions/media";
 import {
   saveWebDAVConfig,
-  getBackupInfo,
   testWebDAVConnection,
   backupToWebDAV,
   importData,
@@ -48,16 +47,15 @@ export default function SettingsPage() {
 
   useEffect(() => {
     async function load() {
-      const [data, backupInfo] = await Promise.all([
-        getSiteConfig(),
-        getBackupInfo(),
-      ]);
-      setConfig(data as Record<string, string>);
-      setWebdavUrl(backupInfo.webdavUrl);
-      setWebdavUsername(backupInfo.webdavUsername);
-      setWebdavPassword(backupInfo.webdavPassword);
-      setLastBackupTime(backupInfo.lastBackupTime);
-      setLoading(false);
+      try {
+        const data = await getSiteConfig();
+        setConfig(data as Record<string, string>);
+        setWebdavUrl(data.webdav_url || "");
+        setWebdavUsername(data.webdav_username || "");
+        setWebdavPassword(data.webdav_password || "");
+        setLastBackupTime(data.last_backup_time || null);
+      } catch { toast.error("读取设置失败，请刷新重试"); }
+      finally { setLoading(false); }
     }
     load();
   }, []);
@@ -65,12 +63,9 @@ export default function SettingsPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      for (const field of configFields) {
-        const value = config[field.key];
-        if (value !== undefined && value !== null) {
-          await setConfigValue(field.key, value);
-        }
-      }
+      await setConfigValues(Object.fromEntries(configFields
+        .filter(field => config[field.key] != null)
+        .map(field => [field.key, config[field.key]])));
       toast.success("设置已保存");
     } catch {
       toast.error("保存失败");
@@ -80,6 +75,7 @@ export default function SettingsPage() {
   };
 
   const showDoubanRating = config.show_douban_rating !== "false";
+  const autoMatch = config.auto_match_douban !== "false";
   const doubanSyncInCron = config.douban_sync_in_cron !== "false";
   const doubanSyncIntervalDays = config.douban_sync_interval_days || "7";
   const doubanProxyUrl = config.douban_proxy_url || "";
@@ -87,16 +83,13 @@ export default function SettingsPage() {
   const handleSaveDouban = async () => {
     setSavingDouban(true);
     try {
-      await setConfigValue(
-        "show_douban_rating",
-        showDoubanRating ? "true" : "false"
-      );
-      await setConfigValue(
-        "douban_sync_in_cron",
-        doubanSyncInCron ? "true" : "false"
-      );
-      await setConfigValue("douban_sync_interval_days", doubanSyncIntervalDays);
-      await setConfigValue("douban_proxy_url", doubanProxyUrl.trim());
+      await setConfigValues({
+        show_douban_rating: String(showDoubanRating),
+        auto_match_douban: String(autoMatch),
+        douban_sync_in_cron: String(doubanSyncInCron),
+        douban_sync_interval_days: doubanSyncIntervalDays,
+        douban_proxy_url: doubanProxyUrl.trim(),
+      });
       toast.success("豆瓣配置已保存");
     } catch {
       toast.error("保存失败");
@@ -273,7 +266,7 @@ export default function SettingsPage() {
             <div className="space-y-0.5">
               <Label className="text-sm font-medium">前台显示豆瓣评分与链接</Label>
               <p className="text-xs text-muted-foreground">
-                开启后，首页卡片、悬停预览及详情页会同时展示豆瓣评分和 TMDB 评分（有值即显示）。
+                开启后会在片单和详情页显示可用的豆瓣信息。
               </p>
             </div>
             <Switch
@@ -289,9 +282,19 @@ export default function SettingsPage() {
 
           <div className="flex items-center justify-between gap-4 rounded-[10px] border border-border bg-background/60 p-3">
             <div className="space-y-0.5">
-              <Label className="text-sm font-medium">每日定时任务轮询豆瓣评分（防反爬模式）</Label>
+              <Label className="text-sm font-medium">自动补齐豆瓣链接</Label>
               <p className="text-xs text-muted-foreground">
-                每次定时任务最多按间隔周期抽检 8 部最久未更新的绑定条目，自动带随机延迟并在连续失败 2 次时触发熔断。
+                添加影视时自动匹配，每日再检查最多 4 部缺少链接的影视。只补唯一匹配，保留已有链接。
+              </p>
+            </div>
+            <Switch checked={autoMatch} aria-label="自动补齐豆瓣链接"
+              onCheckedChange={value => setConfig(prev => ({ ...prev, auto_match_douban: String(value) }))} />
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-[10px] border border-border bg-background/60 p-3">
+            <div className="space-y-0.5">
+              <Label className="text-sm font-medium">定期更新豆瓣评分</Label>
+              <p className="text-xs text-muted-foreground">
+                每天优先检查最久未更新的 8 部已关联影视。服务暂不可用时暂停本轮请求，保留原评分。
               </p>
             </div>
             <Switch

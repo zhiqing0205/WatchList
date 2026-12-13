@@ -1,638 +1,261 @@
 "use client";
 
-import { useState, useTransition, useRef, useEffect, useCallback } from "react";
-import { createPortal } from "react-dom";
+import { useMemo, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { getImageUrl } from "@/lib/tmdb";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  Edit,
-  Trash2,
-  CheckCircle,
-  RefreshCw,
-  Loader2,
-  X,
-  Star,
-  Tv,
-  Clapperboard,
-  Eye,
-  EyeOff,
-  Pin,
-  PinOff,
-  ExternalLink,
+  ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CheckCircle, ExternalLink,
+  Eye, EyeOff, Loader2, Pencil, Pin, PinOff, RefreshCw, Star, Tags, Trash2, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  batchMarkCompleted,
-  batchDelete,
-  batchRefetchMetadata,
-  batchSetVisibility,
-  togglePin,
-  getMediaItemsWithProgress,
-  refreshAllMetadata,
-} from "@/app/admin/_actions/media";
-import {
-  TvProgressControl,
-  MovieProgressControl,
-  StatusControl,
-} from "./progress-controls";
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { getImageUrl } from "@/lib/tmdb";
+import { STATUS_LABELS } from "@/lib/status";
+import { LIBRARY_SORTS, filterLibrary, sortKey } from "@/lib/library-sort";
+import type { LibraryIndex, LibraryRow } from "@/lib/catalog";
+import { batchMarkCompleted, batchDelete, batchSetVisibility, togglePin } from "@/app/admin/_actions/media";
+import { TvProgressControl, MovieProgressControl, StatusControl } from "./progress-controls";
+import { LibrarySearch } from "./library-search";
+import { AddMediaButton } from "./search-media-dialog";
 import { DeleteMediaButton } from "./delete-button";
-import { RatingHistoryModal } from "./rating-history-modal";
+import { useListPosition } from "./use-list-position";
+import { EditDialog } from "./edit-dialog";
+import { SyncMenu } from "./sync-menu";
 
-interface TvProgressData {
-  currentSeason: number | null;
-  currentEpisode: number | null;
-  totalSeasons: number | null;
-  seasonDetails: string | null;
-}
+const RatingHistoryModal = dynamic(() => import("./rating-history-modal").then(m => m.RatingHistoryModal));
 
-interface MovieProgressData {
-  watched: boolean | null;
-  watchedAt: string | null;
-}
+const buttonStyle = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-accent disabled:opacity-50";
+const filterStyle = "h-10 appearance-none rounded-lg border border-input bg-card pl-3 pr-7 text-sm focus-visible:ring-1 focus-visible:ring-primary";
+const iconStyle = "grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-primary";
 
-interface MediaItemWithProgress {
-  id: number;
-  tmdbId: number;
-  mediaType: string;
-  title: string;
-  originalTitle: string | null;
-  posterPath: string | null;
-  releaseDate: string | null;
-  voteAverage: number | null;
-  doubanUrl: string | null;
-  doubanRating: number | null;
-  doubanVotes: number | null;
-  rating: number | null;
-  status: string;
-  isVisible: boolean | null;
-  sortOrder: number | null;
-  tvProgress: TvProgressData | null;
-  movieProgress: MovieProgressData | null;
-  tags: { id: number; name: string; color: string | null }[];
-}
+type Change = (changes: Record<string, string>) => void;
 
-type ConfirmAction = "complete" | "refetch" | "delete" | null;
-
-const confirmConfig: Record<
-  Exclude<ConfirmAction, null>,
-  { title: string; description: (count: number) => string; destructive?: boolean }
-> = {
-  complete: {
-    title: "标记已看完",
-    description: (n) => `确定将 ${n} 个条目标记为已看完？进度将设置为最后一集。`,
-  },
-  refetch: {
-    title: "重新抓取元信息",
-    description: (n) =>
-      `确定重新抓取 ${n} 个条目的元信息？将从 TMDB 更新标题、封面、评分等数据。`,
-  },
-  delete: {
-    title: "删除条目",
-    description: (n) => `确定删除 ${n} 个条目？此操作不可撤销！`,
-    destructive: true,
-  },
-};
-
-const PAGE_SIZE = 20;
-
-function getTvStats(tvProgress: TvProgressData | null) {
-  if (!tvProgress) return null;
-  const seasonDetails: { season_number: number; episode_count: number }[] =
-    tvProgress.seasonDetails ? JSON.parse(tvProgress.seasonDetails) : [];
-  const seasons = seasonDetails.filter((s) => s.season_number > 0);
-  const totalSeasons = seasons.length || tvProgress.totalSeasons || 0;
-  const totalEpisodes = seasons.reduce(
-    (sum, s) => sum + (s.episode_count || 0),
-    0
-  );
-  return { totalSeasons, totalEpisodes };
-}
-
-interface LibraryListProps {
-  initialItems: MediaItemWithProgress[];
-  total: number;
-  filterStatus?: string;
-  filterType?: string;
-  filterSearch?: string;
-  filterGenre?: string;
-  filterTag?: string;
-}
-
-export function LibraryList({
-  initialItems,
-  total,
-  filterStatus,
-  filterType,
-  filterSearch,
-  filterGenre,
-  filterTag,
-}: LibraryListProps) {
+export function LibraryList(index: LibraryIndex) {
+  const params = useSearchParams();
+  const query = params.toString();
+  const [refreshing, refresh] = useTransition();
   const router = useRouter();
-  const [items, setItems] = useState(initialItems);
-  const [page, setPage] = useState(1);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [pending, startTransition] = useTransition();
-  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
-  const [globalLoading, setGlobalLoading] = useState(false);
-
-  // Rating history modal state
-  const [ratingModalOpen, setRatingModalOpen] = useState(false);
-  const [ratingModalItem, setRatingModalItem] = useState<{
-    id: number;
-    title: string;
-    voteAverage: number | null;
-  } | null>(null);
-
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const hasMore = items.length < total;
-
-  // Reset when filters change (initial items from server)
-  useEffect(() => {
-    setItems(initialItems);
-    setPage(1);
-    setSelected(new Set());
-  }, [initialItems]);
-
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const nextPage = page + 1;
-      const result = await getMediaItemsWithProgress({
-        page: nextPage,
-        status: filterStatus,
-        mediaType: filterType,
-        search: filterSearch,
-        genre: filterGenre,
-        tag: filterTag,
-        limit: PAGE_SIZE,
-      });
-      setItems((prev) => [...prev, ...result.items]);
-      setPage(nextPage);
-    } catch {
-      toast.error("加载更多失败");
-    } finally {
-      setLoadingMore(false);
+  const sorted = useMemo(() => filterLibrary(index, new URLSearchParams(query)), [index, query]);
+  const sort = sortKey(params.get("sort"));
+  const ascending = params.get("dir") === "asc";
+  const SortIcon = ascending ? ArrowUpNarrowWide : ArrowDownWideNarrow;
+  const status = params.get("status") || "";
+  const type = params.get("type") || "";
+  const search = params.get("search") || "";
+  const missing = params.get("douban") === "missing";
+  const change: Change = changes => {
+    const next = new URLSearchParams(window.location.search);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
     }
-  }, [loadingMore, hasMore, page, filterStatus, filterType, filterSearch, filterGenre, filterTag]);
-
-  // IntersectionObserver for infinite scroll
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          loadMore();
-        }
-      },
-      { rootMargin: "200px" }
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [loadMore]);
-
-  const toggleSelect = (id: number) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    next.delete("page");
+    window.history.replaceState(null, "", next.size ? `/admin/library?${next}` : "/admin/library");
   };
-
-  const toggleAll = () => {
-    if (selected.size === items.length) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(items.map((i) => i.id)));
-    }
-  };
-
-  const clearSelection = () => setSelected(new Set());
-
-  const executeBatchAction = (action: Exclude<ConfirmAction, null>) => {
-    setConfirmAction(null);
-    setGlobalLoading(true);
-    startTransition(async () => {
-      try {
-        const ids = Array.from(selected);
-        if (action === "complete") {
-          await batchMarkCompleted(ids);
-          toast.success(`已将 ${ids.length} 个条目标记为已看完`);
-        } else if (action === "refetch") {
-          await batchRefetchMetadata(ids);
-          toast.success(`已重新抓取 ${ids.length} 个条目的元信息`);
-        } else if (action === "delete") {
-          await batchDelete(ids);
-          toast.success(`已删除 ${ids.length} 个条目`);
-        }
-        setSelected(new Set());
-        router.refresh();
-      } catch {
-        toast.error("操作失败");
-      } finally {
-        setGlobalLoading(false);
-      }
-    });
-  };
-
-  const currentConfig = confirmAction ? confirmConfig[confirmAction] : null;
 
   return (
-    <>
-      {/* Global loading overlay — portaled to body to escape overflow-y-auto */}
-      {globalLoading && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 shadow-2xl">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <p className="text-sm font-medium text-muted-foreground">
-              处理中...
-            </p>
+    <div className="mx-auto max-w-[1440px] space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">影视管理</h1>
+          <span className="text-sm text-muted-foreground tabular-nums" aria-live="polite">{sorted.length} 部</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/admin/library/tags" className={buttonStyle} aria-label="标签管理" title="标签管理">
+            <Tags size={15} /><span className="hidden lg:inline">标签管理</span>
+          </Link>
+          <SyncMenu rows={index.rows} />
+          <AddMediaButton />
+        </div>
+      </div>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-1 basis-56 items-center">
+            <LibrarySearch initial={search} onChange={value => change({ search: value })} />
           </div>
-        </div>,
-        document.body
-      )}
+          <div className="flex items-center gap-2">
+            <label className="relative">
+              <select aria-label="影视类型" className={filterStyle} value={type} onChange={event => change({ type: event.target.value })}>
+                <option value="">全部类型</option><option value="tv">剧集</option><option value="movie">电影</option>
+              </select>
+              <ChevronDown size={13} className="pointer-events-none absolute top-3.5 right-2" />
+            </label>
+            <label className="relative">
+              <select aria-label="排序方式" className={filterStyle} value={sort}
+                onChange={event => change({ sort: event.target.value, dir: event.target.value === "title" ? "asc" : "desc" })}>
+                {Object.entries(LIBRARY_SORTS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <ChevronDown size={13} className="pointer-events-none absolute top-3.5 right-2" />
+            </label>
+            <button type="button" title={ascending ? "切换到降序" : "切换到升序"} aria-label={ascending ? "切换到降序" : "切换到升序"}
+              className={buttonStyle + " h-10 px-2.5"} onClick={() => change({ dir: ascending ? "desc" : "asc" })}>
+              <SortIcon size={16} /><span className="hidden xl:inline">{ascending ? "升序" : "降序"}</span>
+            </button>
+            <button type="button" aria-label="刷新列表" title="刷新列表" disabled={refreshing} className={buttonStyle + " h-10 px-2.5"}
+              onClick={() => refresh(() => router.refresh())}>
+              <RefreshCw className={refreshing ? "animate-spin" : ""} size={15} />
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {Object.entries({ "": "全部", ...STATUS_LABELS }).map(([value, label]) => (
+            <button key={value} aria-pressed={status === value} onClick={() => change({ status: value })}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm ${status === value ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>{label}</button>
+          ))}
+          <button aria-pressed={missing} onClick={() => change({ douban: missing ? "" : "missing" })}
+            className={`rounded-lg border px-2.5 py-1.5 text-xs ${missing ? "border-primary/30 bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}>缺豆瓣链接</button>
+          {["tag", "genre"].map(key => params.get(key) && <button key={key} onClick={() => change({ [key]: "" })} className={buttonStyle}>
+            {params.get(key)}<X size={13} />
+          </button>)}
+          {(type || search || status || missing || params.get("tag") || params.get("genre")) && (
+            <button className="ml-1 text-xs text-muted-foreground hover:text-primary" onClick={() => change({
+              status: "", type: "", search: "", genre: "", tag: "", douban: "",
+            })}>清除筛选</button>
+          )}
+        </div>
+      </div>
+      <Rows key={query} items={sorted} query={query} tags={index.tags} change={change} />
+    </div>
+  );
+}
 
-      {/* Confirm dialog */}
-      <AlertDialog
-        open={!!confirmAction}
-        onOpenChange={(open) => !open && setConfirmAction(null)}
-      >
-        <AlertDialogContent>
+function Rows({ items, query, tags, change }: {
+  items: LibraryRow[]; query: string; tags: LibraryIndex["tags"]; change: Change;
+}) {
+  const { visible, sentinel, more } = useListPosition(query, items);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [confirm, setConfirm] = useState<"complete" | "delete" | null>(null);
+  const [pending, start] = useTransition();
+  const [rating, setRating] = useState<LibraryRow | null>(null);
+  const [editing, setEditing] = useState<LibraryRow | null>(null);
+  const shown = items.slice(0, visible);
+  const checked = shown.filter(i => selected.has(i.id));
+  const allChecked = checked.length > 0 && checked.length === visible;
+  const clear = () => setSelected(new Set());
+  const batch = (action: "complete" | "delete" | "show" | "hide") => {
+    const ids = checked.map(row => row.id);
+    setConfirm(null);
+    start(async () => {
+      try {
+        if (action === "delete") await batchDelete(ids);
+        else if (action === "complete") await batchMarkCompleted(ids);
+        else await batchSetVisibility(ids, action === "show");
+        toast.success(`已处理 ${ids.length} 部影视`);
+        clear();
+      } catch { toast.error("批量操作失败，请重试"); }
+    });
+  };
+  if (!items.length && !editing) return <p className="py-20 text-center text-sm text-muted-foreground">暂无匹配的影视</p>;
+  return (
+    <>
+      <div className="rounded-xl border border-border bg-card/50 [overflow-anchor:none]">
+        <div className="sticky top-0 z-10 flex min-h-11 flex-wrap items-center gap-2 rounded-t-xl border-b border-border bg-card px-3 py-2 text-xs text-muted-foreground shadow-sm sm:px-4">
+          <label className="flex cursor-pointer items-center gap-3">
+            <input type="checkbox" aria-label="全选已加载" checked={allChecked} className="size-4 accent-primary"
+              onChange={() => allChecked ? clear() : setSelected(new Set(shown.map(row => row.id)))} />
+            {checked.length ? `已选 ${checked.length} 部` : "全选已加载"}
+          </label>
+          {checked.length > 0 ? (
+            <>
+              <button className={buttonStyle} onClick={() => setConfirm("complete")} disabled={pending}><CheckCircle size={14} />已看</button>
+              <SyncMenu rows={checked} selected onComplete={clear} />
+              <button className={buttonStyle} onClick={() => batch("show")} disabled={pending}><Eye size={14} />显示</button>
+              <button className={buttonStyle} onClick={() => batch("hide")} disabled={pending}><EyeOff size={14} />隐藏</button>
+              <button className={buttonStyle + " text-red-400"} onClick={() => setConfirm("delete")} disabled={pending}><Trash2 size={14} />删除</button>
+              <button className={iconStyle} aria-label="取消选择" onClick={clear}>{pending ? <Loader2 className="animate-spin" size={15} /> : <X size={15} />}</button>
+            </>
+          ) : (
+            <span className="ml-auto tabular-nums">已加载 {visible} / {items.length}</span>
+          )}
+        </div>
+        {shown.map(item => <LibraryEntry key={item.id} item={item} tags={tags} checked={selected.has(item.id)}
+          onSelect={() => setSelected(previous => {
+            const next = new Set(previous);
+            if (next.has(item.id)) next.delete(item.id);
+            else next.add(item.id);
+            return next;
+          })}
+          onEdit={() => setEditing(item)} onRating={() => setRating(item)} onTag={tag => change({ tag })} />)}
+        {visible < items.length && <button ref={sentinel} onClick={more} className="w-full py-4 text-xs text-muted-foreground hover:text-primary">加载更多</button>}
+      </div>
+      {editing && <EditDialog row={editing} tags={tags} close={() => setEditing(null)} />}
+      {rating && <RatingHistoryModal open onOpenChange={open => { if (!open) setRating(null); }}
+        mediaItemId={rating.id} title={rating.title} currentRating={rating.voteAverage} />}
+      <AlertDialog open={!!confirm} onOpenChange={open => { if (!open) setConfirm(null); }}>
+        <AlertDialogContent className="admin-theme">
           <AlertDialogHeader>
-            <AlertDialogTitle>{currentConfig?.title}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {currentConfig?.description(selected.size)}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{confirm === "delete" ? "删除所选影视" : "全部标记已看"}</AlertDialogTitle>
+            <AlertDialogDescription>{confirm === "delete"
+              ? `确定删除这 ${checked.length} 部影视及其记录？此操作不可撤销。`
+              : `将这 ${checked.length} 部标记为已看，剧集进度会更新到最后一集。`}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant={currentConfig?.destructive ? "destructive" : "default"}
-              onClick={() => confirmAction && executeBatchAction(confirmAction)}
-            >
-              确定
-            </AlertDialogAction>
+            <AlertDialogAction variant={confirm === "delete" ? "destructive" : "default"} onClick={() => confirm && batch(confirm)}>确定</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <div className="space-y-2">
-        {/* Refresh all metadata button - shown when nothing selected */}
-        {selected.size === 0 && items.length > 0 && (
-          <div className="flex justify-end">
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              disabled={globalLoading}
-              onClick={async () => {
-                setGlobalLoading(true);
-                try {
-                  const result = await refreshAllMetadata({ manual: true });
-                  toast.success(
-                    `更新完成：成功 ${result.success}，失败 ${result.failed}`
-                  );
-                  router.refresh();
-                } catch {
-                  toast.error("更新失败");
-                } finally {
-                  setGlobalLoading(false);
-                }
-              }}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              一键更新全部元数据
-            </Button>
-          </div>
-        )}
-
-        {/* Batch action bar */}
-        {selected.size > 0 && (
-          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 shadow-md sm:gap-3">
-            <span className="text-sm font-medium">
-              已选 {selected.size} 项
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setConfirmAction("complete")}
-              disabled={pending}
-              className="gap-1.5"
-            >
-              <CheckCircle className="h-3.5 w-3.5" />
-              标记已看完
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setConfirmAction("refetch")}
-              disabled={pending}
-              className="gap-1.5"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              重新抓取
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setConfirmAction("delete")}
-              disabled={pending}
-              className="gap-1.5 text-destructive hover:text-destructive"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              删除
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              className="gap-1.5"
-              onClick={async () => {
-                setGlobalLoading(true);
-                try {
-                  await batchSetVisibility(Array.from(selected), true);
-                  toast.success(`已设置 ${selected.size} 个条目为前台显示`);
-                  setSelected(new Set());
-                  router.refresh();
-                } catch {
-                  toast.error("操作失败");
-                } finally {
-                  setGlobalLoading(false);
-                }
-              }}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              显示
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              className="gap-1.5"
-              onClick={async () => {
-                setGlobalLoading(true);
-                try {
-                  await batchSetVisibility(Array.from(selected), false);
-                  toast.success(`已设置 ${selected.size} 个条目为前台隐藏`);
-                  setSelected(new Set());
-                  router.refresh();
-                } catch {
-                  toast.error("操作失败");
-                } finally {
-                  setGlobalLoading(false);
-                }
-              }}
-            >
-              <EyeOff className="h-3.5 w-3.5" />
-              隐藏
-            </Button>
-            <div className="ml-auto flex items-center gap-1 sm:gap-2">
-              <Button size="sm" variant="ghost" onClick={toggleAll}>
-                {selected.size === items.length ? "取消全选" : "全选"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={clearSelection}
-                className="h-7 w-7 p-0"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Items */}
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className={`relative flex items-center gap-2 rounded-lg border p-2 transition-colors sm:gap-3 sm:p-3 ${
-              selected.has(item.id)
-                ? "border-primary bg-primary/5"
-                : (item.sortOrder || 0) > 0
-                  ? "border-primary/30 bg-primary/5 hover:bg-primary/10"
-                  : "hover:bg-accent/50"
-            } ${!item.isVisible ? "opacity-50" : ""}`}
-          >
-            {/* Checkbox */}
-            <Checkbox
-              checked={selected.has(item.id)}
-              onCheckedChange={() => toggleSelect(item.id)}
-              className="flex-shrink-0"
-            />
-
-            {/* Poster */}
-            <div className="relative h-14 w-10 flex-shrink-0 overflow-hidden rounded sm:h-16 sm:w-12">
-              <Image
-                src={getImageUrl(item.posterPath, "w92")}
-                alt={item.title}
-                fill
-                className="object-cover"
-              />
-            </div>
-
-            {/* Info */}
-            <div className="flex-1 min-w-0">
-              {/* Row 1: title + rating + status */}
-              <div className="flex items-center gap-1 sm:gap-1.5">
-                <h3 className="truncate text-sm font-medium">{item.title}</h3>
-                {(item.sortOrder || 0) > 0 && (
-                  <span className="flex-shrink-0 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">置顶</span>
-                )}
-                {item.voteAverage != null && item.voteAverage > 0 && (
-                  <button
-                    onClick={() => {
-                      setRatingModalItem({
-                        id: item.id,
-                        title: item.title,
-                        voteAverage: item.voteAverage,
-                      });
-                      setRatingModalOpen(true);
-                    }}
-                    className="flex flex-shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-mono text-xs transition-colors hover:bg-accent"
-                    title="查看 TMDB 评分历史"
-                  >
-                    <Star className="h-3 w-3 fill-[#FFB547] text-[#FFB547]" />
-                    <span className="font-medium tabular-nums">{item.voteAverage.toFixed(1)}</span>
-                  </button>
-                )}
-                {item.doubanRating != null && item.doubanRating > 0 && (
-                  item.doubanUrl ? (
-                    <a
-                      href={item.doubanUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hidden flex-shrink-0 items-center gap-1 rounded-[2px] border border-douban/30 bg-douban/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-douban transition-colors hover:bg-douban/20 sm:inline-flex"
-                      title="打开豆瓣页面"
-                    >
-                      <span className="text-[10px] font-sans">豆</span>
-                      {item.doubanRating.toFixed(1)}
-                    </a>
-                  ) : (
-                    <span className="hidden flex-shrink-0 items-center gap-1 rounded-[2px] border border-douban/30 bg-douban/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-douban sm:inline-flex">
-                      <span className="text-[10px] font-sans">豆</span>
-                      {item.doubanRating.toFixed(1)}
-                    </span>
-                  )
-                )}
-                {!item.doubanRating && item.doubanUrl && (
-                  <a
-                    href={item.doubanUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hidden flex-shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] text-douban hover:bg-douban/10 sm:inline-flex"
-                    title="打开豆瓣页面"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-                {item.rating && (
-                  <span className="hidden flex-shrink-0 text-xs text-muted-foreground sm:inline">
-                    我的: {item.rating}/10
-                  </span>
-                )}
-                <StatusControl mediaItemId={item.id} status={item.status} />
-              </div>
-              {/* Row 2: type + date + season info + visibility */}
-              <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                {item.mediaType === "tv" ? (
-                  <Tv className="h-3 w-3 flex-shrink-0" />
-                ) : (
-                  <Clapperboard className="h-3 w-3 flex-shrink-0" />
-                )}
-                <span className="truncate">
-                  {item.releaseDate || "播出时间未定"}
-                  {item.mediaType === "tv" && (() => {
-                    const stats = getTvStats(item.tvProgress);
-                    if (stats && stats.totalEpisodes > 0) {
-                      return ` · ${stats.totalSeasons}季${stats.totalEpisodes}集`;
-                    }
-                    return "";
-                  })()}
-                  {!item.isVisible ? " · 🔒" : ""}
-                </span>
-              </div>
-              {/* Row 3: tags - hidden on mobile */}
-              {item.tags.length > 0 && (
-                <div className="mt-1 hidden flex-wrap items-center gap-1 sm:flex">
-                  {item.tags.map((tag) => (
-                    <Badge
-                      key={tag.id}
-                      variant="outline"
-                      className="h-4 px-1 py-0 text-[10px] leading-none"
-                      style={{
-                        borderColor: tag.color || undefined,
-                        color: tag.color || undefined,
-                      }}
-                    >
-                      {tag.name}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Inline progress controls - hidden on mobile */}
-            <div className="hidden flex-shrink-0 sm:block">
-              {item.mediaType === "tv" && (
-                <TvProgressControl
-                  mediaItemId={item.id}
-                  progress={item.tvProgress}
-                  status={item.status}
-                />
-              )}
-              {item.mediaType === "movie" && (
-                <MovieProgressControl
-                  mediaItemId={item.id}
-                  progress={item.movieProgress}
-                />
-              )}
-            </div>
-
-            {/* Actions */}
-            <div className="flex items-center gap-0.5 flex-shrink-0 sm:gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                className={`h-7 w-7 p-0 ${(item.sortOrder || 0) > 0 ? "text-primary" : "text-muted-foreground"}`}
-                title={(item.sortOrder || 0) > 0 ? "取消置顶" : "置顶"}
-                onClick={async () => {
-                  const pinned = await togglePin(item.id);
-                  toast.success(pinned ? "已置顶" : "已取消置顶");
-                  router.refresh();
-                }}
-              >
-                {(item.sortOrder || 0) > 0 ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-              </Button>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href={`/admin/library/${item.id}`}>
-                  <Edit className="h-4 w-4" />
-                </Link>
-              </Button>
-              <DeleteMediaButton id={item.id} title={item.title} />
-            </div>
-          </div>
-        ))}
-
-        {items.length === 0 && (
-          <div className="flex flex-col items-center py-10 text-muted-foreground">
-            <p>暂无影视内容</p>
-            <Button asChild className="mt-4" variant="outline">
-              <Link href="/admin/library/search">去搜索添加</Link>
-            </Button>
-          </div>
-        )}
-
-        {/* Infinite scroll sentinel */}
-        {hasMore && (
-          <div ref={sentinelRef} className="flex justify-center py-6">
-            {loadingMore && (
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-            )}
-          </div>
-        )}
-
-        {/* Total count */}
-        {items.length > 0 && !hasMore && (
-          <p className="py-4 text-center text-xs text-muted-foreground">
-            共 {total} 条记录
-          </p>
-        )}
-      </div>
-
-      {/* Rating history modal */}
-      {ratingModalItem && (
-        <RatingHistoryModal
-          open={ratingModalOpen}
-          onOpenChange={(open) => {
-            setRatingModalOpen(open);
-            if (!open) setRatingModalItem(null);
-          }}
-          mediaItemId={ratingModalItem.id}
-          title={ratingModalItem.title}
-          currentRating={ratingModalItem.voteAverage}
-        />
-      )}
     </>
+  );
+}
+
+function LibraryEntry({ item, checked, tags, onSelect, onEdit, onRating, onTag }: {
+  item: LibraryRow; checked: boolean; tags: LibraryIndex["tags"];
+  onSelect: () => void; onEdit: () => void; onRating: () => void; onTag: (name: string) => void;
+}) {
+  const [pending, start] = useTransition();
+  const pinned = (item.sortOrder ?? 0) > 0;
+  return (
+    <article data-media-id={item.id} className={`group flex items-center gap-3 border-b border-border px-3 py-3 transition-colors last:border-b-0 hover:bg-white/[.025] sm:gap-4 sm:px-4 ${checked ? "bg-primary/5" : ""}`}>
+      <input type="checkbox" className="size-4 shrink-0 accent-primary" aria-label={`选择${item.title}`} checked={checked} onChange={onSelect} />
+      <button type="button" onClick={onEdit} className="relative h-[72px] w-12 shrink-0 overflow-hidden rounded-md bg-secondary" aria-label={`打开${item.title}`}>
+        <Image src={getImageUrl(item.posterPath, "w92")} width={48} height={72} alt="" className="size-full object-cover" />
+      </button>
+      <div className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 lg:flex-nowrap">
+        <div className="min-w-0 flex-1 basis-full space-y-1 lg:basis-auto">
+          <div className="flex min-h-7 items-center gap-2 pr-[86px] lg:min-h-0 lg:pr-0">
+            <button type="button" onClick={onEdit} className="truncate text-left text-sm font-semibold hover:text-primary sm:text-[15px]">{item.title}</button>
+            {pinned && <Pin className="size-3 shrink-0 fill-primary text-primary" aria-label="已置顶" />}
+            {!item.isVisible && <EyeOff className="size-3 shrink-0 text-muted-foreground" aria-label="已隐藏" />}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <span>{item.mediaType === "movie" ? "电影" : "剧集"} · {item.releaseDate || "未定档"}</span>
+            {!!item.voteAverage && <button type="button" onClick={onRating} title="查看 TMDB 评分历史" className="inline-flex items-center gap-1 text-[#ffc361]">
+              <Star size={11} fill="currentColor" />{item.voteAverage.toFixed(1)}
+            </button>}
+            {item.doubanUrl && <a href={item.doubanUrl} target="_blank" rel="noreferrer" title="豆瓣条目" className="inline-flex items-center gap-1 text-douban">
+              豆{item.doubanRating?.toFixed(1) || <ExternalLink size={11} />}</a>}
+            {item.rating && <span>我的 {item.rating}</span>}
+          </div>
+          {item.tagIds.length > 0 && <div className="hidden h-5 items-center gap-2 overflow-hidden text-[11px] text-muted-foreground sm:flex">
+            {tags.filter(tag => item.tagIds.includes(tag.id)).map(tag => <button type="button" key={tag.id}
+              onClick={() => onTag(tag.name)} className="shrink-0 hover:text-primary">{tag.name}</button>)}
+          </div>}
+        </div>
+        <div className="absolute top-0 right-0 lg:static"><StatusControl mediaItemId={item.id} status={item.status} /></div>
+        <div className="flex items-center lg:w-44 lg:justify-center">
+          {item.mediaType === "tv" && item.tvProgress && <TvProgressControl mediaItemId={item.id} progress={item.tvProgress} status={item.status} />}
+          {item.mediaType === "movie" && <MovieProgressControl mediaItemId={item.id} watched={!!item.movieProgress?.watched} />}
+        </div>
+        <div className="ml-auto flex items-center gap-0.5">
+          <button type="button" title={pinned ? "取消置顶" : "置顶"} aria-label={pinned ? "取消置顶" : "置顶"} className={iconStyle} disabled={pending}
+            onClick={() => start(async () => {
+              try {
+                const result = await togglePin(item.id);
+                toast.success(result ? "已置顶" : "已取消置顶");
+              } catch { toast.error("置顶操作失败"); }
+            })}>
+            {pending ? <Loader2 size={15} className="animate-spin" /> : pinned ? <PinOff size={15} /> : <Pin size={15} />}
+          </button>
+          <button type="button" className={iconStyle} title="编辑" aria-label={`编辑${item.title}`} onClick={onEdit}><Pencil size={15} /></button>
+          <DeleteMediaButton id={item.id} title={item.title} />
+        </div>
+      </div>
+    </article>
   );
 }

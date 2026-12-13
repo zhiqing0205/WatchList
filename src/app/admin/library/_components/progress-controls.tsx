@@ -1,554 +1,124 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Loader2,
-  Check,
-  Eye,
-  SkipForward,
-  CheckCircle,
-  RotateCcw,
-  ChevronDown,
-} from "lucide-react";
+import { useState, useTransition } from "react";
+import { Check, CheckCircle, ChevronDown, Eye, Loader2, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
-import { STATUS_DROPDOWN_CONFIG } from "@/lib/status";
-import { computeTvWatchedInfo } from "@/lib/progress";
-import {
-  advanceEpisode,
-  updateMovieProgress,
-  updateTvProgress,
-  markTvCompleted,
-  rewatchTv,
-  updateMediaItem,
-} from "@/app/admin/_actions/media";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { STATUS_DROPDOWN_CONFIG, type StatusValue } from "@/lib/status";
+import { computeTvWatchedInfo, readSeasons, type TvProgressInput } from "@/lib/progress";
+import type { MediaChanges } from "@/lib/change-media";
+import { saveMedia } from "@/app/admin/_actions/media";
 
-// Brief flash animation hook — returns [flash, triggerFlash]
-function useFlash(duration = 400): [boolean, () => void] {
-  const [flash, setFlash] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const trigger = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setFlash(true);
-    timerRef.current = setTimeout(() => setFlash(false), duration);
-  }, [duration]);
-
-  useEffect(() => {
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, []);
-
-  return [flash, trigger];
-}
-
-interface TvProgressData {
-  currentSeason: number | null;
-  currentEpisode: number | null;
-  totalSeasons: number | null;
-  seasonDetails: string | null;
-}
-
-interface MovieProgressData {
-  watched: boolean | null;
-  watchedAt: string | null;
-}
-
-function computeWatchedInfo(progress: TvProgressData) {
-  const info = computeTvWatchedInfo(progress);
-  const seasonDetails: {
-    season_number: number;
-    episode_count: number;
-  }[] = progress.seasonDetails ? JSON.parse(progress.seasonDetails) : [];
-  const seasons = seasonDetails
-    .filter((s) => s.season_number > 0)
-    .sort((a, b) => a.season_number - b.season_number);
-
-  return {
-    watchedEps: info.watchedEps,
-    totalEps: info.totalEps,
-    progressPercent: info.progressPercent,
-    isFullyWatched: info.isFullyWatched,
-    seasons,
-    currentSeason: progress.currentSeason || 1,
-    currentEpisode: progress.currentEpisode || 0,
-  };
-}
-
-function isEpisodeWatched(
-  season: number,
-  episode: number,
-  currentSeason: number,
-  currentEpisode: number
-): boolean {
-  if (season < currentSeason) return true;
-  if (season === currentSeason && episode <= currentEpisode) return true;
-  return false;
-}
-
-function computeNextEpisode(progress: TvProgressData) {
-  const seasonDetails: { season_number: number; episode_count: number }[] =
-    progress.seasonDetails ? JSON.parse(progress.seasonDetails) : [];
-  const seasons = seasonDetails
-    .filter((s) => s.season_number > 0)
-    .sort((a, b) => a.season_number - b.season_number);
-
-  let newSeason = progress.currentSeason || 1;
-  let newEpisode = (progress.currentEpisode || 0) + 1;
-
-  const currentSeasonInfo = seasons.find((s) => s.season_number === newSeason);
-  if (currentSeasonInfo && newEpisode > currentSeasonInfo.episode_count) {
-    const nextSeason = seasons.find((s) => s.season_number === newSeason + 1);
-    if (nextSeason) {
-      newSeason = newSeason + 1;
-      newEpisode = 1;
-    } else {
-      newEpisode = currentSeasonInfo.episode_count;
-    }
+function useProgress(id: number) {
+  const [busy, start] = useTransition();
+  function save(changes: MediaChanges) {
+    start(async () => {
+      try {
+        const result = await saveMedia(id, changes);
+        if (result.error) toast.error(result.error);
+      } catch { toast.error("更新失败，请重试"); }
+    });
   }
-
-  return { currentSeason: newSeason, currentEpisode: newEpisode };
+  return { busy, save };
 }
 
-function getLastEpisode(progress: TvProgressData) {
-  const seasonDetails: { season_number: number; episode_count: number }[] =
-    progress.seasonDetails ? JSON.parse(progress.seasonDetails) : [];
-  const seasons = seasonDetails
-    .filter((s) => s.season_number > 0)
-    .sort((a, b) => a.season_number - b.season_number);
-  if (seasons.length === 0) return { currentSeason: 1, currentEpisode: 0 };
-  const last = seasons[seasons.length - 1];
-  return { currentSeason: last.season_number, currentEpisode: last.episode_count };
-}
-
-// TV inline progress control with optimistic updates
-export function TvProgressControl({
-  mediaItemId,
-  progress,
-  status,
-}: {
-  mediaItemId: number;
-  progress: TvProgressData | null;
-  status: string;
-}) {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
-  const [showPicker, setShowPicker] = useState(false);
-  const [viewingSeason, setViewingSeason] = useState<number | null>(null);
-  const [flash, triggerFlash] = useFlash();
-
-  // Optimistic local state
-  const [localProgress, setLocalProgress] = useState(progress);
-  const [localStatus, setLocalStatus] = useState(status);
-
-  // Sync from props when server data changes
-  useEffect(() => {
-    setLocalProgress(progress);
-    setLocalStatus(status);
-  }, [progress, status]);
-
-  if (!localProgress) return null;
-
-  const {
-    watchedEps,
-    totalEps,
-    seasons,
-    currentSeason,
-    currentEpisode,
-    isFullyWatched,
-  } = computeWatchedInfo(localProgress);
-
-  const activeSeason = viewingSeason ?? currentSeason;
-  const activeSeasonInfo = seasons.find(
-    (s) => s.season_number === activeSeason
-  );
-  const activeSeasonEps = activeSeasonInfo?.episode_count || 0;
-  const progressPercent =
-    totalEps > 0 ? Math.round((watchedEps / totalEps) * 100) : 0;
-  const isCompleted = localStatus === "completed";
-  const hasProgress = watchedEps > 0;
-
-  const handleAdvance = async () => {
-    // Optimistic update
-    const next = computeNextEpisode(localProgress);
-    setLocalProgress({ ...localProgress, ...next });
-    // Auto-transition: any non-airing status with progress → watching
-    if (localStatus !== "airing" && localStatus !== "watching") setLocalStatus("watching");
-    triggerFlash();
-
-    try {
-      await advanceEpisode(mediaItemId);
-      router.refresh();
-    } catch {
-      // Revert on error
-      setLocalProgress(progress);
-      setLocalStatus(status);
-      toast.error("更新失败");
-    }
-  };
-
-  const handleSetProgress = async (season: number, episode: number) => {
-    // Optimistic update
-    setLocalProgress({ ...localProgress, currentSeason: season, currentEpisode: episode });
-    if (localStatus !== "airing") {
-      if (episode > 0) setLocalStatus("watching");
-      else if (season === 1) setLocalStatus("planned");
-    }
-    setShowPicker(false);
-    setViewingSeason(null);
-    triggerFlash();
-
-    try {
-      await updateTvProgress(mediaItemId, { currentSeason: season, currentEpisode: episode });
-      router.refresh();
-    } catch {
-      setLocalProgress(progress);
-      setLocalStatus(status);
-      toast.error("更新失败");
-    }
-  };
-
-  const handleMarkCompleted = async () => {
-    // Optimistic update
-    const last = getLastEpisode(localProgress);
-    setLocalProgress({ ...localProgress, ...last });
-    setLocalStatus("completed");
-    triggerFlash();
-
-    try {
-      await markTvCompleted(mediaItemId);
-      router.refresh();
-    } catch {
-      setLocalProgress(progress);
-      setLocalStatus(status);
-      toast.error("更新失败");
-    }
-  };
-
-  const handleRewatch = async () => {
-    // Optimistic update — S01E01 + watching
-    setLocalProgress({ ...localProgress, currentSeason: 1, currentEpisode: 1 });
-    setLocalStatus("watching");
-
-    try {
-      await rewatchTv(mediaItemId);
-      router.refresh();
-    } catch {
-      setLocalProgress(progress);
-      setLocalStatus(status);
-      toast.error("更新失败");
-    }
-  };
-
-  const handleReset = async () => {
-    // Optimistic update
-    setLocalProgress({ ...localProgress, currentSeason: 1, currentEpisode: 0 });
-    if (localStatus !== "airing") setLocalStatus("planned");
-    setShowPicker(false);
-
-    try {
-      await updateTvProgress(mediaItemId, { currentSeason: 1, currentEpisode: 0 });
-      router.refresh();
-    } catch {
-      setLocalProgress(progress);
-      setLocalStatus(status);
-      toast.error("更新失败");
-    }
-  };
-
-  // --- Completed state ---
-  if (isCompleted && isFullyWatched) {
-    return (
-      <div className="flex items-center gap-1.5">
-        <span className="relative flex items-center gap-1 overflow-hidden rounded bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-600">
-          <CheckCircle className="h-3 w-3" />
-          已看完 {totalEps}集
-          <span className="absolute inset-x-0 bottom-0 h-0.5 bg-green-500" />
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 px-1.5 text-[10px] text-muted-foreground"
-          onClick={handleRewatch}
-          disabled={loading}
-        >
-          重看
-        </Button>
-      </div>
-    );
-  }
-
-  // --- Active watching state ---
+export function StatusControl({ mediaItemId, status }: { mediaItemId: number; status: StatusValue }) {
+  const { busy, save } = useProgress(mediaItemId);
+  const current = STATUS_DROPDOWN_CONFIG.find(option => option.value === status) ?? STATUS_DROPDOWN_CONFIG[0];
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5">
-        {/* Progress pill - click to open picker */}
-        <button
-          onClick={() => {
-            setShowPicker(!showPicker);
-            setViewingSeason(null);
-          }}
-          className={`relative flex items-center gap-1.5 overflow-hidden rounded px-2 py-0.5 text-xs font-mono transition-all duration-300 hover:bg-accent ${
-            flash
-              ? "scale-110 bg-primary/15 ring-2 ring-primary/30"
-              : "bg-muted scale-100"
-          }`}
-          title="点击选择进度"
-        >
-          <span>
-            S{String(currentSeason).padStart(2, "0")}E{String(currentEpisode).padStart(2, "0")}
-          </span>
-          <span className="text-muted-foreground">{watchedEps}/{totalEps}</span>
-          <span className="text-muted-foreground">{progressPercent}%</span>
-          <span
-            className="absolute inset-x-0 bottom-0 h-0.5 bg-primary transition-all"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </button>
+    <label className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium focus-within:ring-1 focus-within:ring-primary ${current.bg}`}>
+      {busy ? <Loader2 className="size-3 animate-spin" /> : <span className={`size-1.5 rounded-full ${current.dot}`} />}
+      {current.label}<ChevronDown className="size-3" />
+      <select aria-label="更改观看状态" disabled={busy} value={status}
+        className="absolute inset-0 size-full opacity-0"
+        onChange={event => save({ status: event.target.value as StatusValue })}>
+        {STATUS_DROPDOWN_CONFIG.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
+  );
+}
 
-        {/* Advance button */}
-        {!isFullyWatched && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-6 gap-1 px-2 text-[11px]"
-            onClick={handleAdvance}
-            disabled={loading}
-          >
-            <SkipForward className="h-3 w-3" />
-            下一集
-          </Button>
-        )}
-      </div>
+export function MovieProgressControl({ mediaItemId, watched }: { mediaItemId: number; watched: boolean }) {
+  const { busy, save } = useProgress(mediaItemId);
+  const Icon = busy ? Loader2 : watched ? Check : Eye;
+  return (
+    <button type="button" disabled={busy} onClick={() => save({ watched: !watched })}
+      className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+      <Icon className={`size-3.5 ${busy ? "animate-spin" : ""}`} />
+      {watched ? "已看完" : "标记看完"}
+    </button>
+  );
+}
 
-      {/* Expandable progress picker */}
-      {showPicker && (
-        <div className="absolute right-12 top-full z-20 mt-1 w-80 max-w-[90vw] rounded-md border bg-popover p-3 shadow-lg">
-          {/* Season tabs */}
-          {seasons.length > 1 && (
-            <div className="mb-2 flex flex-wrap gap-1">
-              {seasons.map((s) => {
-                const isBefore = s.season_number < currentSeason;
-                const isCurrent = s.season_number === currentSeason;
-                const isViewing = s.season_number === activeSeason;
-                return (
-                  <button
-                    key={s.season_number}
-                    onClick={() => setViewingSeason(s.season_number)}
-                    className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs transition-colors ${
-                      isViewing
-                        ? "bg-primary text-primary-foreground"
-                        : isBefore
-                          ? "bg-green-500/15 text-green-600"
-                          : isCurrent
-                            ? "bg-blue-500/15 text-blue-600"
-                            : "bg-muted hover:bg-accent"
-                    }`}
-                  >
-                    {isBefore && <Check className="h-2.5 w-2.5" />}
-                    S{s.season_number}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Episode grid */}
-          {activeSeasonEps > 0 && (
-            <div className="grid grid-cols-10 gap-1">
-              {Array.from({ length: activeSeasonEps }, (_, i) => i + 1).map(
-                (ep) => {
-                  const watched = isEpisodeWatched(
-                    activeSeason,
-                    ep,
-                    currentSeason,
-                    currentEpisode
-                  );
-                  return (
-                    <button
-                      key={ep}
-                      onClick={() => handleSetProgress(activeSeason, ep)}
-                      disabled={loading}
-                      className={`flex h-7 w-full items-center justify-center rounded text-xs font-medium transition-colors ${
-                        watched
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground hover:bg-accent"
-                      }`}
-                    >
-                      {ep}
-                    </button>
-                  );
-                }
-              )}
-            </div>
-          )}
-
-          {/* Summary + actions */}
-          <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
-            <span>
-              已看 {watchedEps}/{totalEps} 集
-            </span>
-            <span>{progressPercent}%</span>
-          </div>
-          <div className="mt-1.5 flex items-center justify-between border-t pt-1.5">
-            <button
-              onClick={handleMarkCompleted}
-              disabled={loading}
-              className="text-[10px] text-primary hover:underline disabled:opacity-50"
-            >
-              <CheckCircle className="mr-0.5 inline h-3 w-3" />
-              标记全部看完
-            </button>
-            {hasProgress && (
-              <button
-                onClick={handleReset}
-                disabled={loading}
-                className="text-[10px] text-muted-foreground hover:text-destructive hover:underline disabled:opacity-50"
-              >
-                <RotateCcw className="mr-0.5 inline h-3 w-3" />
-                进度归零
+export function TvProgressControl({ mediaItemId, progress, status }: {
+  mediaItemId: number;
+  progress: TvProgressInput;
+  status: StatusValue;
+}) {
+  const { busy, save } = useProgress(mediaItemId);
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<number | null>(null);
+  const seasons = readSeasons(progress.seasonDetails);
+  const season = progress.currentSeason || 1;
+  const episode = progress.currentEpisode || 0;
+  const { watchedEps, totalEps, isFullyWatched, progressPercent, currentSeasonTotalEpisodes } = computeTvWatchedInfo(progress);
+  const active = view ?? season;
+  const count = seasons.find(s => s.season_number === active)?.episode_count ?? 0;
+  const done = isFullyWatched && status === "completed";
+  function update(currentSeason: number, currentEpisode: number, status?: StatusValue) {
+    setOpen(false);
+    save({ tv: { currentSeason, currentEpisode }, ...(status ? { status } : {}) });
+  }
+  function advance() {
+    if (done) return update(1, 1, "watching");
+    if (isFullyWatched) return save({ status: "completed" });
+    if (currentSeasonTotalEpisodes && episode >= currentSeasonTotalEpisodes) {
+      const next = seasons.find(s => s.season_number > season && s.episode_count > 0);
+      if (next) return update(next.season_number, 1);
+      return toast.info("暂无下一集");
+    }
+    update(season, episode + 1);
+  }
+  return (
+    <div className="flex items-center gap-1.5 tabular-nums">
+      <Popover open={open} onOpenChange={next => { setOpen(next); setView(null); }}>
+        <PopoverTrigger disabled={busy} aria-label="选择观看进度"
+          className="relative flex h-8 items-center gap-1 overflow-hidden rounded-md bg-secondary px-2 text-xs text-foreground hover:bg-accent">
+          {busy ? <Loader2 className="size-3 animate-spin" /> : done ? <Check className="size-3 text-primary" /> : null}
+          {done ? `已看 ${totalEps} 集` : `${seasons.length > 1 ? "S" + season + " · " : ""}${episode}${currentSeasonTotalEpisodes ? "/" + currentSeasonTotalEpisodes : ""} 集`}
+          <ChevronDown className="size-3 text-muted-foreground" />
+          <span className="absolute inset-x-0 bottom-0 h-[2px] bg-primary" style={{ width: progressPercent + "%" }} />
+        </PopoverTrigger>
+        <PopoverContent align="center" collisionPadding={12} className="admin-theme max-h-[min(420px,60dvh)] w-[min(340px,92vw)] overflow-y-auto bg-card p-4">
+          {seasons.length > 1 && <div className="mb-3 flex flex-wrap gap-1">
+            {seasons.map(s => <button key={s.season_number} onClick={() => setView(s.season_number)}
+              className={`rounded px-2 py-1 text-xs ${active === s.season_number ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+              第 {s.season_number} 季
+            </button>)}
+          </div>}
+          <div className="grid grid-cols-8 gap-1">
+            {Array.from({ length: count }, (_, index) => index + 1).map(ep => (
+              <button key={ep} disabled={busy} onClick={() => update(active, ep)}
+                className={`h-8 rounded-md text-xs hover:ring-1 hover:ring-primary ${active < season || (active === season && ep <= episode) ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`}>
+                {ep}
               </button>
-            )}
+            ))}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Movie inline progress control with optimistic update
-export function MovieProgressControl({
-  mediaItemId,
-  progress,
-}: {
-  mediaItemId: number;
-  progress: MovieProgressData | null;
-}) {
-  const router = useRouter();
-  const [optimisticWatched, setOptimisticWatched] = useState(progress?.watched || false);
-  const [flash, triggerFlash] = useFlash();
-
-  useEffect(() => {
-    setOptimisticWatched(progress?.watched || false);
-  }, [progress]);
-
-  const handleToggle = async () => {
-    const newWatched = !optimisticWatched;
-    setOptimisticWatched(newWatched); // Instant UI update
-    triggerFlash();
-
-    try {
-      await updateMovieProgress(mediaItemId, newWatched);
-      router.refresh();
-    } catch {
-      setOptimisticWatched(!newWatched); // Revert
-      toast.error("更新失败");
-    }
-  };
-
-  return (
-    <Button
-      variant={optimisticWatched ? "default" : "outline"}
-      size="sm"
-      className={`h-7 gap-1 text-xs transition-all duration-300 ${
-        flash ? "scale-110 ring-2 ring-primary/30" : "scale-100"
-      }`}
-      onClick={handleToggle}
-    >
-      {optimisticWatched ? (
-        <Check className="h-3 w-3" />
-      ) : (
-        <Eye className="h-3 w-3" />
-      )}
-      {optimisticWatched ? "已看" : "标记看完"}
-    </Button>
-  );
-}
-
-// Status dropdown with colored options and optimistic update
-const statusConfig = STATUS_DROPDOWN_CONFIG;
-
-export function StatusControl({
-  mediaItemId,
-  status,
-}: {
-  mediaItemId: number;
-  status: string;
-}) {
-  const router = useRouter();
-  const [optimisticStatus, setOptimisticStatus] = useState(status);
-  const [showOptions, setShowOptions] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const [flash, triggerFlash] = useFlash();
-
-  useEffect(() => {
-    setOptimisticStatus(status);
-  }, [status]);
-
-  const current = statusConfig.find((s) => s.value === optimisticStatus) || statusConfig[0];
-
-  // Close on outside click
-  useEffect(() => {
-    if (!showOptions) return;
-    const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setShowOptions(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [showOptions]);
-
-  const handleChange = async (newStatus: string) => {
-    if (newStatus === optimisticStatus) {
-      setShowOptions(false);
-      return;
-    }
-    const oldStatus = optimisticStatus;
-    setOptimisticStatus(newStatus); // Instant UI update
-    setShowOptions(false);
-    triggerFlash();
-
-    try {
-      await updateMediaItem(mediaItemId, { status: newStatus });
-      router.refresh();
-    } catch {
-      setOptimisticStatus(oldStatus); // Revert
-      toast.error("更新失败");
-    }
-  };
-
-  return (
-    <div className="relative" ref={dropdownRef}>
-      <button
-        onClick={() => setShowOptions(!showOptions)}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-all duration-300 ${current.bg} ${
-          flash ? "scale-110 ring-2 ring-primary/30" : "scale-100"
-        }`}
-      >
-        <span className={`h-1.5 w-1.5 rounded-full ${current.dot}`} />
-        {current.label}
-        <ChevronDown className="h-3 w-3 opacity-50" />
-      </button>
-      {showOptions && (
-        <div className="absolute left-0 top-full z-10 mt-1 min-w-[120px] rounded-lg border bg-popover p-1 shadow-lg">
-          {statusConfig.map((opt) => (
-            <button
-              key={opt.value}
-              onClick={() => handleChange(opt.value)}
-              className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition-colors hover:bg-accent ${
-                opt.value === optimisticStatus ? "font-semibold" : ""
-              }`}
-            >
-              <span className={`h-2 w-2 rounded-full ${opt.dot}`} />
-              {opt.label}
-              {opt.value === optimisticStatus && (
-                <Check className="ml-auto h-3 w-3 text-muted-foreground" />
-              )}
+          <div className="my-3 text-xs text-muted-foreground">已看 {watchedEps} / {totalEps} 集 · {progressPercent}%</div>
+          <div className="flex items-center justify-between border-t pt-3 text-xs">
+            <button onClick={() => { setOpen(false); save({ status: "completed" }); }} className="inline-flex items-center gap-1 text-primary">
+              <CheckCircle size={13} />标记全部看完
             </button>
-          ))}
-        </div>
-      )}
+            {episode > 0 && <button onClick={() => update(1, 0)} className="inline-flex items-center gap-1 text-muted-foreground">
+              <RotateCcw size={13} />进度归零
+            </button>}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <button type="button" disabled={busy} onClick={advance} title={done ? "重看" : isFullyWatched ? "标记已看" : "下一集"}
+        aria-label={done ? "重看" : isFullyWatched ? "标记已看" : "下一集"} className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-primary">
+        {done ? <RotateCcw size={14} /> : isFullyWatched ? <Check size={14} /> : <Plus size={16} />}
+      </button>
     </div>
   );
 }

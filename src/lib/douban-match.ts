@@ -1,0 +1,82 @@
+export type DoubanCandidate = {
+  id: string;
+  title: string;
+  type: "movie" | "tv";
+  year: string;
+  subtitle?: string;
+  info?: string;
+  episodes?: number;
+  rating?: number;
+  votes?: number;
+};
+
+export type DoubanTarget = {
+  title: string;
+  originalTitle: string | null;
+  mediaType: "tv" | "movie";
+  releaseDate: string | null;
+  originCountry: string | null;
+  firstSeasonEpisodes?: number;
+};
+
+const countries: Record<string, string[]> = {
+  CN: ["中国大陆", "中国内地"], HK: ["中国香港", "香港"], TW: ["中国台湾", "台湾"],
+  KR: ["韩国"], TH: ["泰国"], US: ["美国"], JP: ["日本"], GB: ["英国"],
+  SG: ["新加坡"], FR: ["法国"], DE: ["德国"], ES: ["西班牙"],
+};
+
+function clean(name: string) {
+  return name.normalize("NFKC").toLowerCase().replace(/[\u200B-\u200F\uFEFF\s·・：:、，,。'’_‐-]/gu, "");
+}
+
+function hasTitle(target: DoubanTarget, candidate: DoubanCandidate) {
+  const names = [target.title, target.originalTitle ?? ""].map(clean).filter(Boolean);
+  const options = [candidate.title, candidate.subtitle ?? ""].map(clean).filter(Boolean);
+  const firstSeason = /(?:第[一1]季|season1|s0?1)$/iu;
+  const otherSeason = /(?:第(?:[二三四五六七八九十百]+|[2-9]|\d{2,})季|(?:season|s)0?(?:[2-9]|\d{2,}))$/iu;
+  // A matching original name must not turn a sequel into a first season.
+  if (options.some(name => otherSeason.test(name)) && !names.some(name => otherSeason.test(name))) return false;
+  // A generic untranslated series title is insufficient when the displayed
+  // candidate is explicitly a later season.
+  return options.some(name => names.includes(name) ||
+    (target.mediaType === "tv" && firstSeason.test(name) && names.includes(name.replace(firstSeason, ""))));
+}
+
+export function matchDouban(target: DoubanTarget, candidates: DoubanCandidate[]) {
+  const year = target.releaseDate?.slice(0, 4);
+  if (!year || !/^\d{4}$/.test(year)) return null;
+  const matches = new Map<string, DoubanCandidate>();
+  for (const candidate of candidates) {
+    if (!/^\d{5,12}$/.test(candidate.id) || candidate.year !== year || candidate.type !== target.mediaType) continue;
+    if (!hasTitle(target, candidate)) continue;
+    const region = candidate.info?.split("/")[0]?.trim();
+    const expected = countries[target.originCountry ?? ""];
+    if (region && expected && !expected.some(country => region.includes(country))) continue;
+    if (candidate.episodes && target.firstSeasonEpisodes && candidate.episodes !== target.firstSeasonEpisodes) continue;
+    matches.set(candidate.id, candidate);
+  }
+  if (matches.size !== 1) return null;
+  return [...matches.values()][0];
+}
+
+export function parseDoubanSearch(response: unknown): DoubanCandidate[] {
+  const data = response as { banned?: unknown; subjects?: { items?: unknown[] } } | null;
+  if (data?.banned || !Array.isArray(data?.subjects?.items)) throw new Error("豆瓣搜索暂不可用，请稍后重试");
+  const candidates: DoubanCandidate[] = [];
+  for (const row of data.subjects.items) {
+    const { target_type: type, target } = (row ?? {}) as {
+      target_type?: string;
+      target?: { id?: string; title?: string; year?: string; card_subtitle?: string; rating?: { value?: number; count?: number } };
+    };
+    if ((type !== "tv" && type !== "movie") || !target?.title || !/^\d{5,12}$/.test(String(target.id))) continue;
+    const score = Number(target.rating?.value);
+    const votes = Number(target.rating?.count);
+    candidates.push({
+      type, id: String(target.id), title: target.title, year: String(target.year ?? ""),
+      info: target.card_subtitle,
+      ...(score > 0 && score <= 10 ? { rating: Math.round(score * 10) / 10 } : {}),
+      ...(votes > 0 && Number.isSafeInteger(votes) ? { votes } : {}),
+    });
+  }
+  return candidates;
+}

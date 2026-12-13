@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import Image from "next/image";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -8,9 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Search, Plus, Check, Loader2 } from "lucide-react";
 import { getImageUrl } from "@/lib/tmdb";
-import { addMediaFromTmdb, checkMediaInLibrary } from "@/app/admin/_actions/media";
+import { importMediaByTmdbId, checkMediaInLibrary } from "@/app/admin/_actions/media";
 import { toast } from "sonner";
-import type { TmdbSearchResult, TmdbMediaDetails } from "@/lib/tmdb";
+import type { TmdbSearchResult } from "@/lib/tmdb";
 
 export default function SearchPage() {
   const [query, setQuery] = useState("");
@@ -28,6 +28,7 @@ export default function SearchPage() {
       const res = await fetch(
         `/api/tmdb/search?query=${encodeURIComponent(query)}&type=${searchType}`
       );
+      if (!res.ok) throw new Error("TMDB 搜索失败");
       const data = await res.json();
       const filtered =
         data.results?.filter(
@@ -63,11 +64,7 @@ export default function SearchPage() {
 
     setAddingId(result.id);
     try {
-      // Fetch full details
-      const detailsRes = await fetch(`/api/tmdb/details/${type}/${result.id}`);
-      const details: TmdbMediaDetails = await detailsRes.json();
-
-      const res = await addMediaFromTmdb(details, type as "movie" | "tv");
+      const res = await importMediaByTmdbId(result.id, type);
       if (res.error) {
         toast.error(res.error);
       } else {

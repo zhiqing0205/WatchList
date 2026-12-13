@@ -16,12 +16,10 @@ import {
 import { Trash2, Loader2 } from "lucide-react";
 import { deleteMediaItem } from "@/app/admin/_actions/media";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
 
 export function DeleteMediaButton({ id, title }: { id: number; title: string }) {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
-  const router = useRouter();
 
   const handleDelete = async () => {
     setOpen(false);
@@ -29,7 +27,6 @@ export function DeleteMediaButton({ id, title }: { id: number; title: string }) 
     try {
       await deleteMediaItem(id);
       toast.success("已删除");
-      router.refresh();
     } catch {
       toast.error("删除失败");
     } finally {
@@ -40,11 +37,11 @@ export function DeleteMediaButton({ id, title }: { id: number; title: string }) 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={loading}>
+        <Button variant="ghost" size="icon" className="size-8" title="删除" aria-label={`删除${title}`} disabled={loading}>
           {loading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <Trash2 className="h-4 w-4 text-destructive" />
+            <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
           )}
         </Button>
       </AlertDialogTrigger>

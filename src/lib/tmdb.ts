@@ -88,7 +88,13 @@ export interface TmdbCastMember {
   order: number;
 }
 
-async function tmdbFetch<T>(endpoint: string, params: Record<string, string> = {}): Promise<T> {
+export class TmdbError extends Error {
+  constructor(readonly status: number) {
+    super(`TMDB 请求失败（HTTP ${status}）`);
+  }
+}
+
+async function tmdbFetch<T>(endpoint: string, params: Record<string, string> = {}, fresh = false): Promise<T> {
   const url = new URL(`${TMDB_BASE_URL}${endpoint}`);
   url.searchParams.set("api_key", getApiKey());
   url.searchParams.set("language", "zh-CN");
@@ -96,10 +102,11 @@ async function tmdbFetch<T>(endpoint: string, params: Record<string, string> = {
     url.searchParams.set(key, value);
   }
 
-  const res = await fetch(url.toString(), { next: { revalidate: 3600 } });
-  if (!res.ok) {
-    throw new Error(`TMDB API error: ${res.status} ${res.statusText}`);
-  }
+  const res = await fetch(url, {
+    ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: 3600 } }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new TmdbError(res.status);
   return res.json();
 }
 
@@ -116,11 +123,13 @@ export async function searchMedia(
 
 export async function getMediaDetails(
   type: "movie" | "tv",
-  id: number
+  id: number,
+  options?: { credits?: boolean; fresh?: boolean }
 ): Promise<TmdbMediaDetails> {
-  return tmdbFetch<TmdbMediaDetails>(`/${type}/${id}`, {
-    append_to_response: "credits",
-  });
+  return tmdbFetch<TmdbMediaDetails>(`/${type}/${id}`,
+    options?.credits === false ? {} : { append_to_response: "credits" },
+    options?.fresh
+  );
 }
 
 export async function getSeasonDetails(

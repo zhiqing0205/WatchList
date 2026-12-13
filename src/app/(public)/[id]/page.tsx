@@ -1,11 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { getMediaItem } from "@/lib/catalog";
 import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  getMediaItemById,
   getRatingHistory,
   getPublicDisplayConfig,
 } from "@/app/admin/_actions/media";
@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Play, ArrowLeft, Star, ExternalLink, MessageSquareQuote } from "lucide-react";
 import { auth } from "@/lib/auth";
-import { computeTvWatchedInfo } from "@/lib/progress";
+import { computeTvWatchedInfo, readGenres } from "@/lib/progress";
 import { STATUS_LABELS, STATUS_BADGE_COLORS } from "@/lib/status";
 import { CastSection } from "./_components/cast-section";
 import { RatingTrendChart } from "@/components/rating-trend-chart";
@@ -28,8 +28,8 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const item = await getMediaItemById(Number(id));
-  if (!item) return { title: "未找到" };
+  const item = await getMediaItem(Number(id));
+  if (!item?.isVisible) return { title: "未找到" };
   return {
     title: `${item.title} | 追剧清单`,
     description: item.overview || undefined,
@@ -57,19 +57,19 @@ async function CastSectionLoader({
 
 export default async function MediaDetailPage({ params }: Props) {
   const { id } = await params;
-  const item = await getMediaItemById(Number(id));
-
-  if (!item) notFound();
-
-  const [session, displayConfig, ratingHistoryData] = await Promise.all([
+  const mediaId = Number(id);
+  if (!Number.isSafeInteger(mediaId) || mediaId < 1) notFound();
+  const [item, session, displayConfig, ratingHistoryData] = await Promise.all([
+    getMediaItem(mediaId),
     auth(),
     getPublicDisplayConfig(),
-    getRatingHistory(item.id),
+    getRatingHistory(mediaId),
   ]);
+  if (!item?.isVisible) notFound();
   const isLoggedIn = !!session?.user;
   const { showDoubanRating } = displayConfig;
 
-  const genres: string[] = item.genres ? JSON.parse(item.genres) : [];
+  const genres: string[] = readGenres(item.genres);
   const tvProg =
     item.mediaType === "tv" &&
     item.progress &&
@@ -98,23 +98,7 @@ export default async function MediaDetailPage({ params }: Props) {
   const hasAnyRating = hasDoubanRating || hasTmdbRating;
 
   return (
-    <div className="relative mx-auto max-w-[1500px] space-y-6 px-4 py-6 sm:px-6 lg:px-10">
-      {/* Ambient blurred backdrop bleed */}
-      {(item.backdropPath || item.posterPath) && (
-        <div
-          className="pointer-events-none absolute -inset-x-10 -top-12 -z-10 h-[520px] overflow-hidden opacity-35 blur-[95px] saturate-150"
-          aria-hidden="true"
-        >
-          <Image
-            src={getImageUrl(item.backdropPath || item.posterPath, "w780")}
-            alt=""
-            fill
-            className="object-cover"
-          />
-        </div>
-      )}
-
-      {/* Top breadcrumb */}
+    <div className="cinema-wrap relative space-y-6 py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/"
@@ -139,10 +123,11 @@ export default async function MediaDetailPage({ params }: Props) {
       {/* Danmaku Cinema Watch Stage */}
       <section className="relative overflow-hidden rounded-[18px] border border-[#2B3444] bg-[#141821]">
         {item.backdropPath && (
-          <div className="pointer-events-none absolute inset-0 opacity-35">
+          <div className="pointer-events-none absolute inset-0 opacity-80">
             <Image
               src={getImageUrl(item.backdropPath, "w1280")}
               alt=""
+              sizes="95vw"
               fill
               className="object-cover"
               priority
@@ -164,6 +149,7 @@ export default async function MediaDetailPage({ params }: Props) {
               <Image
                 src={getImageUrl(item.posterPath)}
                 alt={item.title}
+                sizes="224px"
                 fill
                 className="object-cover"
                 priority

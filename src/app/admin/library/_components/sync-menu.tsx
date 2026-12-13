@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { ChevronDown, DatabaseZap, Loader2, RefreshCw, Square, WandSparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { LibraryRow } from "@/lib/catalog";
+
+type Mode = "douban" | "metadata";
+type Job = { mode: Mode; done: number; total: number };
+
+export function SyncMenu({ rows, selected, onComplete }: {
+  rows: LibraryRow[]; selected?: boolean; onComplete?: () => void;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [job, setJob] = useState<Job | null>(null);
+  const stop = useRef(false);
+  const missing = rows.filter(row => !row.doubanUrl);
+  useEffect(() => () => { stop.current = true; }, []);
+
+  async function run(mode: Mode) {
+    const ids = (mode === "douban" ? missing : rows).map(row => row.id);
+    if (!ids.length || job) return;
+    setOpen(false);
+    stop.current = false;
+    const size = mode === "douban" ? 4 : 12;
+    let done = 0, success = 0, failed = 0;
+    setJob({ mode, done, total: ids.length });
+    try {
+      while (done < ids.length && !stop.current) {
+        const batch = ids.slice(done, done + size);
+        const res = await fetch(`/api/admin/${mode}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "sync", ids: batch }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "更新失败");
+        done += batch.length;
+        success += data.success;
+        failed += data.failed;
+        setJob({ mode, done, total: ids.length });
+        if (data.pending) throw new Error("部分条目尚未处理，请稍后重试");
+        if (data.paused) throw new Error("豆瓣暂不可用，已暂停匹配");
+      }
+      const message = mode === "douban"
+        ? `补齐 ${success} 部，待核对 ${done - success - failed} 部`
+        : `已更新 ${success} 部`;
+      if (failed) toast.warning(`${message}，失败 ${failed} 部，请查看系统日志`);
+      else toast.success(`${stop.current ? "已停止，" : ""}${message}`);
+      if (!stop.current && !failed) onComplete?.();
+    } catch (error) {
+      toast.error(`${error instanceof Error ? error.message : "请求失败"}，已完成 ${success} 部`);
+    } finally {
+      setJob(null);
+      router.refresh();
+    }
+  }
+
+  if (job) return (
+    <div role="status" className="flex items-center gap-2 text-xs text-primary tabular-nums">
+      <Loader2 className="size-3.5 animate-spin" />
+      {job.mode === "douban" ? "匹配中" : "更新中"} {job.done}/{job.total}
+      <button className="rounded-md border p-2 hover:text-destructive" title="当前批次完成后停止"
+        aria-label="当前批次完成后停止" onClick={() => { stop.current = true; toast.info("当前批次完成后停止"); }}>
+        <Square size={12} />
+      </button>
+    </div>
+  );
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" disabled={!rows.length} aria-label={selected ? "更新所选" : "片库同步"} className="h-9 gap-1.5">
+          <RefreshCw size={14} />{selected ? "更新所选" : "同步"}<ChevronDown className="size-3" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="admin-theme w-72 space-y-1 bg-card p-2">
+        <button className="flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-secondary disabled:opacity-50"
+          onClick={() => run("douban")} disabled={!missing.length}>
+          <WandSparkles className="mt-1 size-4 text-douban" />
+          <span className="space-y-1 text-sm">补齐豆瓣链接 · {missing.length} 部
+            <span className="block text-xs text-muted-foreground">只补唯一匹配，保留已有链接</span>
+          </span>
+        </button>
+        <button className="flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-secondary" onClick={() => run("metadata")}>
+          <DatabaseZap className="mt-1 size-4 text-primary" />
+          <span className="space-y-1 text-sm">更新{selected ? "所选" : "全部"}元数据 · {rows.length} 部
+            <span className="block text-xs text-muted-foreground">从 TMDB 同步海报、评分和集数</span>
+          </span>
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}

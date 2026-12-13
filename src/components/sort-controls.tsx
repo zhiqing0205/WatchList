@@ -1,65 +1,46 @@
 "use client";
 
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { ArrowDownUp } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown } from "lucide-react";
 
-export type SortField = "date" | "rating" | "episodes";
-
-const sortFieldDefs: { field: SortField; label: string }[] = [
-  { field: "date", label: "播出时间" },
-  { field: "rating", label: "评分" },
-  { field: "episodes", label: "集数" },
+const sorts = [
+  ["date", "播出时间"],
+  ["rating", "评分"],
+  ["episodes", "集数"],
+  ["updated", "更新时间"],
 ];
 
-export function SortButtons({ statusKey }: { statusKey?: string } = {}) {
+export function SortButtons({ statusKey }: { statusKey?: string }) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-
+  const params = useSearchParams();
   const sortParam = statusKey ? `sort_${statusKey}` : "sort";
   const dirParam = statusKey ? `dir_${statusKey}` : "dir";
-  const currentSort = (searchParams.get(sortParam) || "date") as SortField;
-  const currentDir = searchParams.get(dirParam) || "desc";
+  const sort = params.get(sortParam) || "date";
+  const ascending = params.get(dirParam) === "asc";
+  const Icon = ascending ? ArrowUpNarrowWide : ArrowDownWideNarrow;
 
-  const handleToggle = (field: SortField) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (currentSort === field) {
-      params.set(sortParam, field);
-      params.set(dirParam, currentDir === "desc" ? "asc" : "desc");
-    } else {
-      params.set(sortParam, field);
-      params.set(dirParam, "desc");
-    }
-    params.delete("page");
-    router.push(`${pathname}?${params.toString()}`);
-  };
+  function change(field: string, asc: boolean) {
+    const next = new URLSearchParams(params);
+    next.set(sortParam, field);
+    next.set(dirParam, asc ? "asc" : "desc");
+    next.delete("page");
+    router.replace(`${pathname}?${next}`, { scroll: false });
+  }
 
   return (
-    <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#2B3444] bg-[#141821] p-1">
-      {sortFieldDefs.map(({ field, label }) => {
-        const active = currentSort === field;
-        return (
-          <button
-            key={field}
-            onClick={() => handleToggle(field)}
-            className={`inline-flex items-center gap-1 rounded-[7px] px-2.5 py-1 font-mono text-xs transition-colors ${
-              active
-                ? "bg-[#F2C14E] font-semibold text-[#0B0D12]"
-                : "text-[#9AA5B6] hover:bg-[#1B2230] hover:text-[#F5F2E9]"
-            }`}
-          >
-            {label}
-            {active && (
-              <ArrowDownUp
-                className="h-3 w-3"
-                style={{
-                  transform: currentDir === "asc" ? "scaleY(-1)" : undefined,
-                }}
-              />
-            )}
-          </button>
-        );
-      })}
+    <div className="flex items-center gap-1.5 text-xs text-white/65 sm:text-sm">
+      <button className="py-1 hover:text-primary" title={ascending ? "切换到降序" : "切换到升序"}
+        aria-label={ascending ? "切换到降序" : "切换到升序"} onClick={() => change(sort, !ascending)}><Icon size={16} /></button>
+      <label className="relative inline-flex items-center gap-1 hover:text-white">
+        <span>{sorts.find(([field]) => field === sort)?.[1] ?? "播出时间"}</span><ChevronDown size={13} />
+        <select aria-label="排序方式" className="absolute inset-0 w-full opacity-0" value={sort}
+          onChange={event => change(event.target.value, false)}>
+          {sorts.filter(([field]) => field !== "episodes" || (statusKey !== "movie" && params.get("type") !== "movie")).map(([field, label]) => (
+            <option key={field} value={field}>{label}</option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

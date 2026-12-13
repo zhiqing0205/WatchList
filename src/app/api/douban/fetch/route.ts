@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { fetchDoubanRating } from "@/lib/douban";
-import { getConfigValue } from "@/app/admin/_actions/media";
+import { configValues } from "@/lib/activity";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const proxyUrl = await getConfigValue("douban_proxy_url");
+    const { douban_proxy_url: proxyUrl } = await configValues(["douban_proxy_url"]);
     const result = await fetchDoubanRating(url, { mediaType, proxyUrl });
 
     return NextResponse.json({

@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
 
 const SHOW_DELAY = 200; // Only show overlay if navigation takes longer than this
 
@@ -27,9 +26,10 @@ export function RouteProgress() {
 
   const startLoading = useCallback(() => {
     cleanup();
-    // Delay showing the overlay — fast navigations won't trigger it
+    // Only show progress for slow navigation.
     showTimerRef.current = setTimeout(() => {
       setVisible(true);
+      hideTimerRef.current = setTimeout(() => setVisible(false), 10000);
     }, SHOW_DELAY);
   }, [cleanup]);
 
@@ -54,7 +54,8 @@ export function RouteProgress() {
   // Intercept clicks on internal links
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      const anchor = (e.target as HTMLElement).closest("a");
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return;
+      const anchor = e.target.closest("a");
       if (!anchor || !anchor.href) return;
       if (anchor.target === "_blank" || anchor.download) return;
       try {
@@ -71,17 +72,17 @@ export function RouteProgress() {
     };
 
     document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [pathname, searchParams, startLoading]);
+    return () => {
+      document.removeEventListener("click", handleClick, true);
+      cleanup();
+    };
+  }, [pathname, searchParams, startLoading, cleanup]);
 
   if (!visible) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-opacity duration-150">
-      <div className="flex flex-col items-center gap-3 rounded-2xl border bg-card/90 px-8 py-6 shadow-2xl backdrop-blur-md">
-        <Loader2 className="h-7 w-7 animate-spin text-primary" />
-        <span className="text-sm text-muted-foreground">加载中...</span>
-      </div>
+    <div role="progressbar" aria-label="页面加载中" className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5">
+      <div className="h-full animate-[route-bar_4s_ease-out_forwards] bg-primary" />
     </div>
   );
 }

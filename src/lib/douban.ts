@@ -1,3 +1,5 @@
+import { matchDouban, parseDoubanSearch, type DoubanTarget } from "./douban-match";
+
 export interface DoubanFetchResult {
   doubanId: string;
   doubanUrl: string;
@@ -13,8 +15,11 @@ export function extractDoubanId(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
   if (/^\d{5,12}$/.test(trimmed)) return trimmed;
-  const match = trimmed.match(/subject\/(\d{5,12})/);
-  return match ? match[1] : null;
+  try {
+    const url = new URL(trimmed);
+    if (!/^https?:$/.test(url.protocol) || !/^(?:(?:movie|m|www)\.)?douban\.com$/i.test(url.hostname)) return null;
+    return url.pathname.match(/^\/(?:(?:movie|tv)\/)?subject\/(\d{5,12})(?:\/|$)/)?.[1] ?? null;
+  } catch { return null; }
 }
 
 /**
@@ -26,7 +31,6 @@ export function normalizeDoubanUrl(input: string | null | undefined): string | n
   if (!trimmed) return null;
   const id = extractDoubanId(trimmed);
   if (id) return `https://movie.douban.com/subject/${id}/`;
-  if (/^https?:\/\/.+/i.test(trimmed)) return trimmed;
   return null;
 }
 
@@ -77,7 +81,7 @@ async function fetchFromRexxar(
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
           Accept: "application/json, text/plain, */*",
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(4500),
         cache: "no-store",
       });
       if (!res.ok) continue;
@@ -114,7 +118,7 @@ async function fetchFromHtml(
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4500),
       cache: "no-store",
     });
     if (!res.ok) return null;
@@ -169,7 +173,7 @@ export async function fetchDoubanRating(
   const mediaType = options?.mediaType || "movie";
 
   const rexxarResult = await fetchFromRexxar(doubanId, mediaType, options?.proxyUrl);
-  if (rexxarResult && rexxarResult.rating !== null) {
+  if (rexxarResult) {
     return {
       doubanId,
       doubanUrl,
@@ -190,11 +194,20 @@ export async function fetchDoubanRating(
     };
   }
 
-  if (rexxarResult || htmlResult) {
-    throw new Error("豆瓣页面暂无评分数据（可能尚未开分），可手动填写评分");
-  }
-
   throw new Error(
     "无法从豆瓣自动抓取评分（可能被豆瓣反爬限制），请在「系统设置」配置豆瓣抓取代理，或直接手动填写评分"
   );
+}
+
+export async function searchDouban(target: DoubanTarget, proxyUrl?: string | null) {
+  const query = target.title.trim();
+  const url = "https://m.douban.com/rexxar/api/v2/search/subjects?type=movie&q=" + encodeURIComponent(query);
+  const res = await fetch(applyProxyUrl(url, proxyUrl), {
+    headers: { Referer: "https://m.douban.com/", Accept: "application/json" },
+    signal: AbortSignal.timeout(5500),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`豆瓣搜索暂不可用（HTTP ${res.status}）`);
+  const candidates = parseDoubanSearch(await res.json());
+  return { candidates, match: matchDouban(target, candidates) };
 }

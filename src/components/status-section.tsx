@@ -1,58 +1,43 @@
-import { Suspense } from "react";
-import { Eye, CheckCircle, Clock, Pause, Radio, CalendarClock } from "lucide-react";
-import { MediaGrid, type MediaCardItem } from "@/components/media-card";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import { MediaGrid } from "@/components/media-card";
 import { SortButtons } from "@/components/sort-controls";
-import type { StatusValue } from "@/lib/status";
+import { TagMenu } from "@/components/filter-bar";
+import { STATUS_LABELS, type StatusValue } from "@/lib/status";
+import type { CatalogCard, CatalogSort } from "@/lib/catalog";
+import type { Tag } from "@/db/schema";
 
-const statusIcons: Partial<Record<StatusValue, React.ReactNode>> = {
-  airing: <Radio className="h-4 w-4 text-[#F27D62]" />,
-  upcoming: <CalendarClock className="h-4 w-4 text-[#38BDF8]" />,
-  watching: <Eye className="h-4 w-4 text-[#F2C14E]" />,
-  completed: <CheckCircle className="h-4 w-4 text-[#4ADE80]" />,
-  planned: <Clock className="h-4 w-4 text-[#A78BFA]" />,
-  on_hold: <Pause className="h-4 w-4 text-[#9AA5B6]" />,
-};
-
-interface StatusSectionProps {
+export function StatusSection({ status, items, total, showDoubanRating, tags, sort }: {
   status: string;
-  label: string;
-  items: MediaCardItem[];
+  items: CatalogCard[];
   total: number;
-  showDoubanRating?: boolean;
-}
+  showDoubanRating: boolean;
+  tags?: Tag[];
+  sort?: CatalogSort;
+}) {
+  const movie = status === "movie";
+  const label = movie ? "电影" : STATUS_LABELS[status as StatusValue];
+  const query = new URLSearchParams({ type: movie ? "movie" : "tv" });
+  if (!movie) query.set("status", status);
+  if (sort?.field) query.set("sort", sort.field);
+  if (sort?.dir) query.set("dir", sort.dir);
 
-export function StatusSection({
-  status,
-  label,
-  items,
-  total,
-  showDoubanRating = true,
-}: StatusSectionProps) {
   return (
-    <section>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-[#2B3444] bg-[#141821]">
-            {statusIcons[status as StatusValue]}
-          </span>
-          <h2 className="font-display text-2xl font-semibold tracking-tight text-[#F5F2E9]">
-            {label}
-          </h2>
-          <span className="rounded-full border border-[#2B3444] bg-[#1B2230] px-2.5 py-0.5 font-mono text-xs text-[#F2C14E] tabular-nums">
-            {total}
-          </span>
+    <section aria-label={label} className="scroll-mt-24">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-3 md:mb-5">
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="text-xl font-semibold tracking-wide text-white md:text-2xl">{label}</h2>
+          <span className="text-sm text-white/45 tabular-nums">{total}</span>
         </div>
-        <Suspense fallback={null}>
+        <div className="flex items-center gap-3 text-xs text-white/60 sm:gap-6 sm:text-sm">
+          {tags && <TagMenu tags={tags} />}
           <SortButtons statusKey={status} />
-        </Suspense>
+          <Link href={`/?${query}`} className="inline-flex items-center gap-1 hover:text-primary" aria-label={`查看全部${label}`}>
+            全部 <ChevronRight size={14} />
+          </Link>
+        </div>
       </div>
-      <MediaGrid
-        items={items}
-        maxRows={3}
-        overflowHref={`/?status=${status}`}
-        overflowTotal={total}
-        showDoubanRating={showDoubanRating}
-      />
+      <MediaGrid items={items} shelf deferred={!tags} wide={status === "airing" || total <= 3} showDoubanRating={showDoubanRating} />
     </section>
   );
 }

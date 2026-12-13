@@ -13,6 +13,9 @@ const levelConfig: Record<string, { color: string; border: string }> = {
 };
 
 const actionConfig: Record<string, { label: string; icon: typeof Plus }> = {
+  tmdb_relinked: { label: "修复 TMDB 关联", icon: RefreshCw },
+  tmdb_missing: { label: "TMDB 条目失效", icon: EyeOff },
+  douban_match: { label: "豆瓣匹配", icon: CheckCircle2 },
   media_added: { label: "新增影视", icon: Plus },
   media_deleted: { label: "删除影视", icon: Trash2 },
   media_edited: { label: "编辑影视", icon: Pencil },
@@ -48,9 +51,12 @@ function LogDetail({ action, detail }: { action: string; detail: Record<string, 
     }
     if (Array.isArray(detail.errors) && detail.errors.length > 0) {
       extras.push(
-        ...(detail.errors as string[]).slice(0, 3).map((err, i) => (
-          <p key={`err-${i}`} className="w-full text-[11px] text-red-500 truncate">{err}</p>
-        ))
+        <details key="errors" className="w-full rounded-md bg-red-400/5 p-2 text-xs text-red-300" open={detail.errors.length === 1}>
+          <summary className="cursor-pointer">查看失败详情（{detail.errors.length}）</summary>
+          <div className="mt-1 space-y-1">
+            {(detail.errors as string[]).map((err, i) => <p className="whitespace-pre-wrap break-words" key={i}>{String(err)}</p>)}
+          </div>
+        </details>
       );
     }
     return extras.length > 0 ? <div className="flex flex-wrap gap-1.5">{extras}</div> : null;
@@ -154,18 +160,18 @@ export function LogFeed({
               <div className="flex items-start gap-2">
                 <span className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${lvCfg.color}`} />
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground flex-shrink-0">
                       {Icon && <Icon className="h-3 w-3" />}
                       {actCfg?.label || log.action}
                     </span>
-                    <span className="text-sm truncate">{log.message}</span>
+                    <span className="order-last w-full text-sm break-words sm:order-none sm:w-auto sm:flex-1">{log.message}</span>
                     <span className="text-[10px] text-muted-foreground whitespace-nowrap flex-shrink-0 ml-auto" title={log.createdAt || ""}>
                       {formatDateTimeCST(log.createdAt)}
                     </span>
                   </div>
                   {detail && (
-                    <div className="mt-1">
+                    <div className="mt-1 break-words">
                       <LogDetail action={log.action} detail={detail} />
                     </div>
                   )}

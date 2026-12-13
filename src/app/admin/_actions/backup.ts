@@ -1,55 +1,21 @@
 "use server";
 
 import { db, client, ensureMigrated } from "@/db";
-import {
-  mediaItems,
-  tvProgress,
-  movieProgress,
-  tags,
-  mediaTags,
-  progressHistory,
-  ratingHistory,
-  siteConfig,
-} from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
-import { webdavPut, webdavTestConnection, type WebDAVConfig } from "@/lib/webdav";
-
-// ── Export all user data ──────────────────────────────────────────────
+import { siteConfig } from "@/db/schema";
+import { sql } from "drizzle-orm";
+import { webdavTestConnection } from "@/lib/webdav";
+import { backupToWebDAV as runBackup, exportData as readData, getWebDAVConfig } from "@/lib/backup";
+import { requireAdmin } from "@/lib/admin";
+import { revalidateAll } from "@/lib/invalidate";
 
 export async function exportData() {
-  await ensureMigrated();
+  await requireAdmin();
+  return readData();
+}
 
-  const [
-    mediaItemsData,
-    tvProgressData,
-    movieProgressData,
-    tagsData,
-    mediaTagsData,
-    progressHistoryData,
-    ratingHistoryData,
-  ] = await Promise.all([
-    db.select().from(mediaItems),
-    db.select().from(tvProgress),
-    db.select().from(movieProgress),
-    db.select().from(tags),
-    db.select().from(mediaTags),
-    db.select().from(progressHistory),
-    db.select().from(ratingHistory),
-  ]);
-
-  return {
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    tables: {
-      media_items: mediaItemsData,
-      tv_progress: tvProgressData,
-      movie_progress: movieProgressData,
-      tags: tagsData,
-      media_tags: mediaTagsData,
-      progress_history: progressHistoryData,
-      rating_history: ratingHistoryData,
-    },
-  };
+export async function backupToWebDAV() {
+  await requireAdmin();
+  return runBackup();
 }
 
 // ── Import data from JSON ─────────────────────────────────────────────
@@ -114,6 +80,7 @@ interface BackupPayload {
 }
 
 export async function importData(jsonString: string) {
+  await requireAdmin();
   await ensureMigrated();
 
   const data: BackupPayload = JSON.parse(jsonString);
@@ -147,115 +114,27 @@ export async function importData(jsonString: string) {
 
   await client.batch(stmts.map((s) => ({ sql: s, args: [] })), "write");
 
+  revalidateAll();
   return { success: true, message: "数据导入成功" };
 }
 
-// ── WebDAV backup ─────────────────────────────────────────────────────
 
-async function getWebDAVConfig(): Promise<WebDAVConfig | null> {
+export async function saveWebDAVConfig(data: { url: string; username: string; password: string }) {
+  await requireAdmin();
   await ensureMigrated();
-  const rows = await db
-    .select()
-    .from(siteConfig)
-    .where(
-      sql`${siteConfig.key} IN ('webdav_url', 'webdav_username', 'webdav_password')`
-    );
-
-  const cfg: Record<string, string> = {};
-  for (const r of rows) {
-    if (r.value) cfg[r.key] = r.value;
-  }
-
-  if (!cfg.webdav_url || !cfg.webdav_username || !cfg.webdav_password) {
-    return null;
-  }
-
-  return {
-    url: cfg.webdav_url,
-    username: cfg.webdav_username,
-    password: cfg.webdav_password,
-  };
-}
-
-export async function backupToWebDAV() {
-  const config = await getWebDAVConfig();
-  if (!config) {
-    return { success: false, message: "WebDAV 未配置" };
-  }
-
-  const data = await exportData();
-  const json = JSON.stringify(data, null, 2);
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const filename = `watchlist-backup-${timestamp}.json`;
-
-  await webdavPut(config, filename, json);
-
-  // Update last backup time
-  await db
-    .insert(siteConfig)
-    .values({
-      key: "last_backup_time",
-      value: new Date().toISOString(),
-      updatedAt: sql`datetime('now')`,
-    })
-    .onConflictDoUpdate({
-      target: siteConfig.key,
-      set: { value: new Date().toISOString(), updatedAt: sql`datetime('now')` },
-    });
-
-  return { success: true, message: `备份成功：${filename}` };
-}
-
-// ── Config management ─────────────────────────────────────────────────
-
-export async function saveWebDAVConfig(data: {
-  url: string;
-  username: string;
-  password: string;
-}) {
-  await ensureMigrated();
-  const pairs = [
+  await db.insert(siteConfig).values([
     { key: "webdav_url", value: data.url },
     { key: "webdav_username", value: data.username },
     { key: "webdav_password", value: data.password },
-  ];
-
-  for (const { key, value } of pairs) {
-    await db
-      .insert(siteConfig)
-      .values({ key, value, updatedAt: sql`datetime('now')` })
-      .onConflictDoUpdate({
-        target: siteConfig.key,
-        set: { value, updatedAt: sql`datetime('now')` },
-      });
-  }
-
+  ]).onConflictDoUpdate({
+    target: siteConfig.key,
+    set: { value: sql`excluded.value`, updatedAt: sql`datetime('now')` },
+  });
   return { success: true };
 }
 
-export async function getBackupInfo() {
-  await ensureMigrated();
-  const rows = await db
-    .select()
-    .from(siteConfig)
-    .where(
-      sql`${siteConfig.key} IN ('webdav_url', 'webdav_username', 'webdav_password', 'last_backup_time')`
-    );
-
-  const cfg: Record<string, string> = {};
-  for (const r of rows) {
-    if (r.value) cfg[r.key] = r.value;
-  }
-
-  return {
-    webdavUrl: cfg.webdav_url || "",
-    webdavUsername: cfg.webdav_username || "",
-    webdavPassword: cfg.webdav_password || "",
-    lastBackupTime: cfg.last_backup_time || null,
-  };
-}
-
 export async function testWebDAVConnection() {
+  await requireAdmin();
   const config = await getWebDAVConfig();
   if (!config) {
     return { ok: false, message: "请先填写并保存 WebDAV 配置" };

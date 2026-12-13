@@ -1,3 +1,23 @@
+export function readGenres(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(value => typeof value === "string") : [];
+  } catch { return []; }
+}
+
+export function readSeasons(raw: string | null) {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((entry): entry is { season_number: number; episode_count: number; name?: string } =>
+      entry && Number.isInteger(entry.season_number) && entry.season_number > 0 &&
+      Number.isInteger(entry.episode_count) && entry.episode_count >= 0
+    ).sort((a, b) => a.season_number - b.season_number);
+  } catch { return []; }
+}
+
 export interface TvProgressInput {
   currentSeason: number | null;
   currentEpisode: number | null;
@@ -16,11 +36,7 @@ export interface TvWatchedInfo {
 export function computeTvWatchedInfo(
   progress: TvProgressInput
 ): TvWatchedInfo {
-  const seasonDetails: { season_number: number; episode_count: number }[] =
-    progress.seasonDetails ? JSON.parse(progress.seasonDetails) : [];
-  const seasons = seasonDetails
-    .filter((s) => s.season_number > 0)
-    .sort((a, b) => a.season_number - b.season_number);
+  const seasons = readSeasons(progress.seasonDetails);
 
   const currentSeason = progress.currentSeason || 1;
   const currentEpisode = progress.currentEpisode || 0;
@@ -42,6 +58,7 @@ export function computeTvWatchedInfo(
   const isFullyWatched =
     seasons.length > 0 &&
     currentSeason === seasons[seasons.length - 1].season_number &&
+    seasons[seasons.length - 1].episode_count > 0 &&
     currentEpisode >= seasons[seasons.length - 1].episode_count;
 
   const progressPercent =
@@ -64,11 +81,7 @@ export function getLastEpisodeFromDetails(
   seasonDetailsJson: string | null
 ): { season: number; episode: number } {
   if (!seasonDetailsJson) return { season: 1, episode: 0 };
-  const details: { season_number: number; episode_count: number }[] =
-    JSON.parse(seasonDetailsJson);
-  const seasons = details
-    .filter((s) => s.season_number > 0)
-    .sort((a, b) => a.season_number - b.season_number);
+  const seasons = readSeasons(seasonDetailsJson).filter(s => s.episode_count > 0);
   if (seasons.length === 0) return { season: 1, episode: 0 };
   const last = seasons[seasons.length - 1];
   return { season: last.season_number, episode: last.episode_count };
