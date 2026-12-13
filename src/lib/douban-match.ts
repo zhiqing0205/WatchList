@@ -29,7 +29,35 @@ function clean(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/[\u200B-\u200F\uFEFF\s·・：:、，,。'’_‐-]/gu, "");
 }
 
+// Only use explicit season markers. A sequel number or release year alone
+// cannot identify a TV season.
+export function candidateSeason(candidate: DoubanCandidate): number | null {
+  if (candidate.type !== "tv") return null;
+  for (const text of [candidate.title, candidate.subtitle ?? ""]) {
+    const title = text.normalize("NFKC");
+    const digits = title.match(/(?:第\s*0*(\d{1,3})\s*季|\b(?:season\s*|s)0*(\d{1,3})\b)/i);
+    if (digits) return Number(digits[1] || digits[2]) || null;
+    const chinese = title.replace(/\s/g, "").match(/第([一二三四五六七八九十]{1,3})季/);
+    if (chinese) {
+      const [a, b] = chinese[1].split("十");
+      const digit = (n: string) => "〇一二三四五六七八九".indexOf(n);
+      return b === undefined ? digit(a) || null : 10 * (digit(a) || 1) + digit(b);
+    }
+  }
+  return null;
+}
+
+export function seasonCandidates(rows: DoubanCandidate[], selected: number) {
+  const rank = (row: DoubanCandidate) => {
+    const season = candidateSeason(row);
+    if (season === selected) return 0;
+    return season == null ? 1 : season + 1;
+  };
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
+
 function hasTitle(target: DoubanTarget, candidate: DoubanCandidate) {
+  if ((candidateSeason(candidate) ?? 1) > 1) return false;
   const names = [target.title, target.originalTitle ?? ""].map(clean).filter(Boolean);
   const options = [candidate.title, candidate.subtitle ?? ""].map(clean).filter(Boolean);
   const firstSeason = /(?:第[一1]季|season1|s0?1)$/iu;

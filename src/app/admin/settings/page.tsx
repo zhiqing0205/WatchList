@@ -264,7 +264,7 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">豆瓣配置</CardTitle>
-          {config.cron_configured === "false" && <p className="text-xs text-amber-400">请在部署设置中配置 CRON_SECRET，保护定时任务接口。</p>}
+          {config.cron_configured === "false" && <p className="text-xs text-amber-400">请在部署设置中配置 CRON_SECRET，未配置时定时任务不会运行。</p>}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between gap-4 rounded-[6px] border border-border bg-background/60 p-3">

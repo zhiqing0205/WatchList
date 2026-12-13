@@ -67,7 +67,6 @@ export function AddMediaSearch({ library }: { library?: number[] }) {
             (r.media_type === "movie" || r.media_type === "tv" || r.title || r.name)
         ) || [];
 
-
       if (filtered.length > 0) {
         const tmdbIds = filtered.map((r: TmdbSearchResult) => r.id);
         const ids = library || Object.keys(await checkMediaInLibrary(tmdbIds)).map(Number);
@@ -220,7 +219,7 @@ export function AddMediaSearch({ library }: { library?: number[] }) {
                     </select>
                     其他季可在编辑中绑定
                   </label>}
-                  <DoubanPicker adding title={title} tv={type === "tv"} busy={!!addingId}
+                  <DoubanPicker adding season={whole ? 0 : 1} title={title} tv={type === "tv"} busy={!!addingId}
                     onPick={url => handleAdd(result, url)} />
                 </>}
               </div>

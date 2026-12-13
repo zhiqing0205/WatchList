@@ -5,7 +5,7 @@ import { ExternalLink, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getDoubanSearchUrl, normalizeDoubanUrl } from "@/lib/douban";
-import type { DoubanCandidate } from "@/lib/douban-match";
+import { candidateSeason, seasonCandidates, type DoubanCandidate } from "@/lib/douban-match";
 
 type Props = {
   title: string;
@@ -13,9 +13,10 @@ type Props = {
   onPick: (url: string) => void;
   adding?: boolean;
   busy?: boolean;
+  season?: number;
 };
 
-export function DoubanPicker({ title, tv, onPick, adding, busy }: Props) {
+export function DoubanPicker({ title, tv, onPick, adding, busy, season = 1 }: Props) {
   const [text, setText] = useState(title);
   const [search, setSearch] = useState({ query: title });
   const [rows, setRows] = useState<DoubanCandidate[]>([]);
@@ -64,12 +65,19 @@ export function DoubanPicker({ title, tv, onPick, adding, busy }: Props) {
       state === "failed" || !rows.length ? <p className="text-muted-foreground">
         {state === "failed" ? "豆瓣搜索暂不可用" : "没找到同类型条目"}，可换一个片名或粘贴豆瓣链接。
       </p> :
-      rows.map(row => <div key={row.id} className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+      seasonCandidates(rows, season).map(row => {
+        const n = candidateSeason(row);
+        const conflict = !!n && n !== season;
+        return <div key={row.id} className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
         <a className="min-w-0 hover:text-douban" href={normalizeDoubanUrl(row.id)!} target="_blank" rel="noreferrer">
-          <span className="font-medium">{row.title}</span> · {row.year || "年份未知"}{row.episodes ? " · " + row.episodes + " 集" : ""}
+          <span className="font-medium">{row.title}</span>
+          <span className="mt-1 block text-muted-foreground">{row.year || "年份未知"}{row.episodes ? " · " + row.episodes + " 集" : ""}</span>
           {row.subtitle && row.subtitle !== row.title && <span className="mt-1 block truncate text-muted-foreground">{row.subtitle}</span>}
         </a>
-        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => onPick(normalizeDoubanUrl(row.id)!)}>{choose}</Button>
-      </div>)}
+        <Button type="button" size="sm" variant="secondary" disabled={busy || conflict} onClick={() => onPick(normalizeDoubanUrl(row.id)!)}>
+          {conflict ? "第 " + n + " 季" : choose}
+        </Button>
+      </div>;
+    })}
   </div>;
 }

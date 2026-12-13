@@ -278,7 +278,7 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
               {looking === "rating" ? <Loader2 className="animate-spin" /> : <RefreshCw />}<span className="hidden sm:inline">获取评分</span>
             </Button>}
           </div>
-          {picker && <DoubanPicker title={item.title} tv={!!tv} onPick={selected => lookup("rating", selected)} />}
+          {picker && <DoubanPicker season={whole ? 0 : subject} title={item.title} tv={!!tv} onPick={selected => lookup("rating", selected)} />}
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5 text-xs text-muted-foreground">豆瓣评分<Input type="number" min={0} max={10} step=".1" value={score} disabled={!!looking} onChange={event => update({ score: event.target.value })} placeholder="暂无评分" /></label>
             <label className="space-y-1.5 text-xs text-muted-foreground">评价人数<Input type="number" min={0} value={votes} disabled={!!looking} onChange={event => update({ votes: event.target.value })} placeholder="可选" /></label>
