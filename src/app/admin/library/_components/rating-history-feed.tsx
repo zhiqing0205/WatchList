@@ -43,10 +43,12 @@ export function RatingHistoryFeed({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const hasMore = items.length < total;
 
-  useEffect(() => {
+  const [previous, setPrevious] = useState(initialItems);
+  if (previous !== initialItems) {
+    setPrevious(initialItems);
     setItems(initialItems);
     setPage(1);
-  }, [initialItems]);
+  }
 
   const loadMore = useCallback(async () => {
     if (loading || !hasMore) return;

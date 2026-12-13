@@ -13,7 +13,11 @@ import { STATUS_VALUES, STATUS_LABELS, type StatusValue } from "@/lib/status";
 import { getDoubanSearchUrl, normalizeDoubanUrl } from "@/lib/douban";
 import { inferTvStatus, readSeasons } from "@/lib/progress";
 import type { EditItem } from "@/lib/catalog";
-import type { DoubanCandidate } from "@/lib/douban-match";
+import { DoubanPicker } from "./douban-picker";
+import { readDoubanSeasons, type DoubanSeasons } from "@/lib/douban-seasons";
+
+type Draft = { url: string; score: string; votes: string; checkedAt: string | null };
+const empty: Draft = { url: "", score: "", votes: "", checkedAt: null };
 import type { Tag } from "@/db/schema";
 import type { MediaChanges } from "@/lib/change-media";
 
@@ -43,10 +47,24 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
   const [ids, setIds] = useState(item.tags.map(t => t.id));
   const [newTags, setNewTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState("");
-  const [url, setUrl] = useState(item.doubanUrl ?? "");
-  const [score, setScore] = useState(String(item.doubanRating ?? ""));
-  const [votes, setVotes] = useState(String(item.doubanVotes ?? ""));
-  const [candidates, setCandidates] = useState<DoubanCandidate[]>([]);
+  const initial = readDoubanSeasons(item.doubanSeasons);
+  const [whole, setWhole] = useState(initial.whole);
+  const [subject, setSubject] = useState(1);
+  const [picker, setPicker] = useState(false);
+  const [drafts, setDrafts] = useState<Record<number, Draft>>(() => {
+    const base: Record<number, Draft> = { 1: { url: item.doubanUrl ?? "", score: String(item.doubanRating ?? ""),
+      votes: String(item.doubanVotes ?? ""), checkedAt: item.doubanUpdatedAt } };
+    for (const e of initial.entries) base[e.season] = { url: e.url, score: String(e.rating ?? ""), votes: String(e.votes ?? ""), checkedAt: e.checkedAt };
+    return base;
+  });
+  const draft = drafts[subject] ?? empty;
+  const { url, score, votes } = draft;
+  const options = seasons.length ? seasons : Array.from({ length: tv?.totalSeasons || 1 }, (_, i) => ({ season_number: i + 1, episode_count: 0 }));
+  const hasExtra = Object.entries(drafts).some(([n, d]) => n !== "1" && d.url.trim());
+  function update(patch: Partial<Draft>) {
+    setDrafts(prev => ({ ...prev, [subject]: { ...(prev[subject] ?? empty), ...patch } }));
+    dirty();
+  }
   const [looking, setLooking] = useState<"match" | "rating" | null>(null);
   const [saving, setSaving] = useState(false);
   const total = seasons.find(s => s.season_number === season)?.episode_count;
@@ -92,40 +110,34 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
     }
   }
 
-  function choose(candidate: DoubanCandidate) {
-    setUrl(normalizeDoubanUrl(candidate.id) ?? "");
-    setScore(String(candidate.rating ?? ""));
-    setVotes(String(candidate.votes ?? ""));
-    setCandidates([]);
-    dirty();
-  }
-
-  async function lookup(mode: "match" | "rating") {
+  async function lookup(mode: "match" | "rating", selected = url) {
     setLooking(mode);
-    setCandidates([]);
+    setPicker(false);
     try {
-      const response = await fetch(mode === "match" ? "/api/admin/douban" : "/api/douban/fetch", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(mode === "match" ? { mode: "search", id: item.id } : { url, mediaType: item.mediaType }),
-      });
-      const result = await response.json();
-      if (!response.ok) { toast.error(result.error ?? "暂时无法访问豆瓣"); return; }
       if (mode === "match") {
-        if (result.match) {
-          choose(result.match);
-          toast.success(`匹配到《${result.match.title}》· ${result.match.year}，保存后生效`);
-        } else {
-          setCandidates(result.candidates.slice(0, 6));
-          toast.info(result.candidates.length ? "未找到唯一匹配，请核对下方候选" : "没有找到对应条目，可手动填写");
-        }
-      } else {
-        setUrl(result.doubanUrl);
-        if (result.rating == null) { toast.info("该条目暂无评分"); return; }
-        setScore(String(result.rating));
-        setVotes(String(result.votes ?? ""));
-        dirty();
-        toast.success("已获取豆瓣评分，保存后生效");
+        const response = await fetch("/api/admin/douban", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "search", id: item.id }),
+        });
+        const result = await response.json();
+        if (!response.ok) { toast.error(result.error ?? "豆瓣暂不可用"); return; }
+        if (!result.match) { toast.info("未找到唯一匹配，请搜索豆瓣并核对候选"); return; }
+        selected = result.match.id;
       }
+      const nextUrl = normalizeDoubanUrl(selected);
+      if (!nextUrl) { toast.error("请填写有效的豆瓣链接或 ID"); return; }
+      const previous = nextUrl === normalizeDoubanUrl(url) ? draft : empty;
+      update({ ...previous, url: nextUrl });
+      const response = await fetch("/api/douban/fetch", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: nextUrl, mediaType: item.mediaType }),
+      });
+      if (!response.ok) { toast.info("评分暂未获取，可先保存链接"); return; }
+      const result = await response.json();
+      update({ score: String(result.rating ?? previous.score), votes: String(result.votes ?? previous.votes),
+        checkedAt: new Date().toISOString() });
+      if (result.rating == null) toast.info("该条目暂无评分");
+      else toast.success("已获取豆瓣评分，保存后生效");
     } catch { toast.error("豆瓣请求失败，请稍后重试"); }
     finally { setLooking(null); }
   }
@@ -146,13 +158,26 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
     const { selected, fresh } = pendingTags();
     if (selected.length !== item.tags.length || item.tags.some(t => !selected.includes(t.id))) changes.tagIds = selected;
     if (fresh.length) changes.newTags = fresh;
-    const normalized = normalizeDoubanUrl(url);
-    if (url.trim() !== (item.doubanUrl ?? "")) {
-      if (url.trim() && !normalized) { toast.error("请填写有效的豆瓣条目链接或数字 ID"); return; }
-      changes.doubanUrl = normalized;
+    const main = drafts[1];
+    if (Object.values(drafts).some(d => d.url.trim() && !normalizeDoubanUrl(d.url))) {
+      toast.error("请核对各季豆瓣链接或 ID"); return;
     }
-    if (score !== String(item.doubanRating ?? "") || changes.doubanUrl !== undefined) changes.doubanRating = score ? Number(score) : null;
-    if (votes !== String(item.doubanVotes ?? "") || changes.doubanUrl !== undefined) changes.doubanVotes = votes ? Number(votes) : null;
+    const normalized = normalizeDoubanUrl(main.url);
+    if (main.url.trim() !== (item.doubanUrl ?? "")) changes.doubanUrl = normalized;
+    if (main.score !== String(item.doubanRating ?? "") || changes.doubanUrl !== undefined) changes.doubanRating = main.score ? Number(main.score) : null;
+    if (main.votes !== String(item.doubanVotes ?? "") || changes.doubanUrl !== undefined) changes.doubanVotes = main.votes ? Number(main.votes) : null;
+    const bindings: DoubanSeasons = { whole, entries: [] };
+    for (const [key, entry] of Object.entries(drafts)) {
+      if (key === "1") continue;
+      const url = normalizeDoubanUrl(entry.url);
+      if (!url) {
+        if (entry.score || entry.votes) { toast.error("请填写第 " + key + " 季的豆瓣条目"); return; }
+        continue;
+      }
+      if (url === normalized || bindings.entries.some(e => e.url === url)) { toast.error("同一条目不能重复绑定多季"); return; }
+      bindings.entries.push({ season: Number(key), url, rating: Number(entry.score) || null, votes: Number(entry.votes) || null, checkedAt: entry.checkedAt });
+    }
+    if (JSON.stringify(initial) !== JSON.stringify(bindings)) changes.seasons = bindings;
     if (!Object.keys(changes).length) { onSaved?.(); return; }
     setSaving(true);
     onBusy?.(true);
@@ -167,7 +192,9 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
   }
 
   return (
-    <form onSubmit={submit} onChange={dirty} className="flex min-h-0 flex-1 flex-col">
+    <form onSubmit={submit} onChange={event => {
+      if (!(event.target instanceof HTMLElement) || !["豆瓣关键词", "评分归属"].includes(event.target.getAttribute("aria-label") ?? "")) dirty();
+    }} className="flex min-h-0 flex-1 flex-col">
       <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 text-sm sm:px-6">
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-2"><span>观看状态</span>
@@ -222,31 +249,39 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
               {normalizeDoubanUrl(url) ? "核对条目" : "去豆瓣搜索"}<ExternalLink size={12} />
             </a>
           </div>
+          {tv && <div className="space-y-2">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">评分归属
+              <select aria-label="评分归属" disabled={!!looking} className={selectClass + " flex-1"} value={whole ? 0 : subject}
+                onChange={e => {
+                  const n = Number(e.target.value);
+                  if (whole !== !n) dirty();
+                  setWhole(!n); setSubject(n || 1); setPicker(false);
+                }}>
+                <option value={0} disabled={hasExtra}>全剧共用{hasExtra ? "（请先清空其他季链接）" : ""}</option>
+                {options.map(s => <option value={s.season_number} key={s.season_number}>
+                  第 {s.season_number} 季{s.episode_count ? " · " + s.episode_count + " 集" : ""}{drafts[s.season_number]?.url ? " · 已绑定" : ""}
+                </option>)}
+              </select>
+            </label>
+            <p className="text-xs text-muted-foreground">{whole ? "豆瓣合并收录时，所有季共用下方条目。" : "可逐季绑定并一次保存。片单展示第 1 季，详情展示所有已绑定季。"}</p>
+          </div>}
           <div className="flex flex-wrap items-center gap-2">
             <Input id="doubanUrl" value={url} disabled={!!looking} onChange={event => {
-              setUrl(event.target.value);
-              if (normalizeDoubanUrl(event.target.value) !== normalizeDoubanUrl(url)) { setScore(""); setVotes(""); }
+              const value = event.target.value;
+              update({ ...(normalizeDoubanUrl(value) !== normalizeDoubanUrl(url) ? empty : {}), url: value });
             }} className="min-w-28 flex-1" placeholder="豆瓣链接或 ID" />
-            <Button type="button" variant="outline" disabled={!!looking} onClick={() => lookup("match")}>
+            <Button type="button" variant="outline" disabled={!!looking} onClick={() => setPicker(!picker)}><Search />{picker ? "收起" : "搜豆瓣"}</Button>
+            {subject === 1 && !whole && !url && <Button type="button" variant="outline" disabled={!!looking} onClick={() => lookup("match")}>
               {looking === "match" ? <Loader2 className="animate-spin" /> : <WandSparkles />}自动匹配
-            </Button>
+            </Button>}
             {url && <Button type="button" title="获取评分" aria-label="获取评分" variant="outline" disabled={!!looking} onClick={() => lookup("rating")}>
               {looking === "rating" ? <Loader2 className="animate-spin" /> : <RefreshCw />}<span className="hidden sm:inline">获取评分</span>
             </Button>}
           </div>
-          {candidates.length > 0 && <div className="space-y-1 rounded-lg border p-2">
-            {candidates.map(candidate => <div key={candidate.id} className="flex items-center justify-between gap-2 text-xs">
-              <a target="_blank" rel="noreferrer" href={normalizeDoubanUrl(candidate.id) ?? undefined} className="min-w-0 py-1 hover:text-douban">
-                {candidate.title} · {candidate.year || "年份未知"} · {candidate.type === "tv" ? "剧集" : "电影"}
-                {candidate.episodes ? ` · ${candidate.episodes} 集` : ""} <Search size={11} className="inline" />
-                {candidate.info && <span className="mt-1 line-clamp-2 text-muted-foreground">{candidate.info}</span>}
-              </a>
-              <Button type="button" size="sm" variant="ghost" onClick={() => choose(candidate)}>选用</Button>
-            </div>)}
-          </div>}
+          {picker && <DoubanPicker title={item.title} tv={!!tv} onPick={selected => lookup("rating", selected)} />}
           <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1.5 text-xs text-muted-foreground">豆瓣评分<Input type="number" min={0} max={10} step=".1" value={score} onChange={event => setScore(event.target.value)} placeholder="暂无评分" /></label>
-            <label className="space-y-1.5 text-xs text-muted-foreground">评价人数<Input type="number" min={0} value={votes} onChange={event => setVotes(event.target.value)} placeholder="可选" /></label>
+            <label className="space-y-1.5 text-xs text-muted-foreground">豆瓣评分<Input type="number" min={0} max={10} step=".1" value={score} disabled={!!looking} onChange={event => update({ score: event.target.value })} placeholder="暂无评分" /></label>
+            <label className="space-y-1.5 text-xs text-muted-foreground">评价人数<Input type="number" min={0} value={votes} disabled={!!looking} onChange={event => update({ votes: event.target.value })} placeholder="可选" /></label>
           </div>
         </div>
         <div className="space-y-3 border-t pt-4">

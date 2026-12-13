@@ -8,9 +8,11 @@ import { addMediaFromTmdb } from "@/lib/add-media";
 import { getLastEpisodeFromDetails, computeTvWatchedInfo } from "@/lib/progress";
 import { after } from "next/server";
 import { configValues, writeSystemLog } from "@/lib/activity";
+import { fetchDoubanRating, normalizeDoubanUrl } from "@/lib/douban";
+import { storeSeasons } from "@/lib/douban-seasons";
 import { matchNewItem } from "@/lib/douban-sync";
 
-import { getMediaItem } from "@/lib/catalog";
+import { getMediaItem, publicRatingHistory } from "@/lib/catalog";
 import { invalidateCatalog, revalidateAll } from "@/lib/invalidate";
 import { requireAdmin } from "@/lib/admin";
 import { changeMedia, type MediaChanges } from "@/lib/change-media";
@@ -146,7 +148,11 @@ export async function getSiteConfig() {
   await ensureMigrated();
   const { siteConfig } = await import("@/db/schema");
   const rows = await db.select().from(siteConfig);
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const config: Record<string, string | null> = Object.fromEntries(rows.map(r => [r.key, r.value]));
+  config.webdav_password_configured = String(!!config.webdav_password);
+  config.cron_configured = String(!!process.env.CRON_SECRET);
+  delete config.webdav_password;
+  return config;
 }
 
 export async function getPublicDisplayConfig() {
@@ -386,21 +392,36 @@ export async function checkMediaInLibrary(
 // Import media by TMDB ID (fetches details from TMDB first)
 export async function importMediaByTmdbId(
   tmdbId: number,
-  mediaType: "movie" | "tv"
+  mediaType: "movie" | "tv",
+  selection?: { url: string; whole: boolean },
 ) {
   await requireAdmin();
   const { getMediaDetails } = await import("@/lib/tmdb");
   if (!Number.isSafeInteger(tmdbId) || tmdbId < 1 || !["tv", "movie"].includes(mediaType)) throw new Error("无效的 TMDB 条目");
   const details = await getMediaDetails(mediaType, tmdbId, { credits: false });
-  const result = await addMediaFromTmdb(details, mediaType);
+  let binding;
+  let message = "添加成功";
+  if (selection) {
+    const url = typeof selection.url === "string" && normalizeDoubanUrl(selection.url);
+    if (!url) return { error: "请检查豆瓣链接或 ID" };
+    const { douban_proxy_url } = await configValues(["douban_proxy_url"]);
+    const stats = await fetchDoubanRating(url, { mediaType, proxyUrl: douban_proxy_url }).catch(() => null);
+    binding = {
+      doubanUrl: url, doubanRating: stats?.rating ?? null, doubanVotes: stats?.votes ?? null,
+      doubanUpdatedAt: stats ? new Date().toISOString() : null,
+      doubanSeasons: storeSeasons({ whole: mediaType === "tv" && selection.whole === true, entries: [] }),
+    };
+    message = !stats ? "已添加并绑定豆瓣，评分待同步" : stats.rating ? "已添加并获取豆瓣评分" : "已添加并绑定，豆瓣暂无评分";
+  }
+  const result = await addMediaFromTmdb(details, mediaType, binding);
   if (!result.success) return result;
   const { id, title } = result;
   revalidateAll();
-  after(async () => {
+  if (!selection) after(async () => {
     try { await matchNewItem(id); }
     catch { await writeSystemLog("warn", "douban_match", `「${title}」自动匹配暂不可用，可稍后重试`, { id }); }
   });
-  return { success: true as const, id, error: undefined };
+  return { success: true as const, id, message, error: undefined };
 }
 
 // Get system logs with pagination
@@ -441,17 +462,8 @@ export async function getSystemLogs(page = 1, limit = 50, filters?: { level?: st
 }
 
 export async function getRatingHistory(mediaItemId: number) {
-  await ensureMigrated();
-  return db
-    .select({
-      id: ratingHistory.id,
-      voteAverage: ratingHistory.voteAverage,
-      source: ratingHistory.source,
-      recordedAt: ratingHistory.recordedAt,
-    })
-    .from(ratingHistory)
-    .where(eq(ratingHistory.mediaItemId, mediaItemId))
-    .orderBy(asc(ratingHistory.recordedAt));
+  await requireAdmin();
+  return publicRatingHistory(mediaItemId);
 }
 
 export async function getAllRatingHistory(options?: { page?: number; limit?: number }) {

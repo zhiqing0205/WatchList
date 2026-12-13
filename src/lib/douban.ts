@@ -203,17 +203,22 @@ export async function fetchDoubanRating(
   );
 }
 
+export async function lookupSubjects(title: string, proxyUrl?: string | null) {
+  const url = "https://movie.douban.com/j/subject_suggest?q=" + encodeURIComponent(title.trim());
+  const response = await fetch(applyProxyUrl(url, proxyUrl), {
+    headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), cache: "no-store",
+  });
+  checkAvailability(response);
+  if (!response.ok) throw new Error("豆瓣搜索暂不可用");
+  return parseDoubanSuggestions(await response.json());
+}
+
 export async function searchDouban(target: DoubanTarget, proxyUrl?: string | null, interactive = false) {
   const query = encodeURIComponent(target.title.trim());
   // Series suggestions include an episode count. Keep any conflicting
   // season split in the review list instead of guessing from a shorter card.
   if (target.mediaType === "tv" && target.firstSeasonEpisodes) {
-    const url = "https://movie.douban.com/j/subject_suggest?q=" + query;
-    const response = await fetch(applyProxyUrl(url, proxyUrl), {
-      headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), cache: "no-store",
-    });
-    if (!response.ok) throw new DoubanUnavailable();
-    const candidates = parseDoubanSuggestions(await response.json());
+    const candidates = await lookupSubjects(target.title, proxyUrl);
     const match = matchDouban(target, candidates);
     if (!interactive || candidates.some(row => row.type === "tv" && row.year === target.releaseDate?.slice(0, 4))) {
       return { candidates, match: match?.episodes ? match : null };
@@ -225,6 +230,7 @@ export async function searchDouban(target: DoubanTarget, proxyUrl?: string | nul
     signal: AbortSignal.timeout(5500),
     cache: "no-store",
   });
+  checkAvailability(res);
   if (!res.ok) throw new Error(`豆瓣搜索暂不可用（HTTP ${res.status}）`);
   const candidates = parseDoubanSearch(await res.json());
   const match = matchDouban(target, candidates);

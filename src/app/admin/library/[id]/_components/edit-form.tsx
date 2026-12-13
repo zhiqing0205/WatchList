@@ -15,6 +15,7 @@ import {
 import { Loader2, Plus, Check, Star, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { getImageUrl } from "@/lib/tmdb";
+import { scopeLabel } from "@/lib/douban-seasons";
 import { formatDoubanVotes } from "@/lib/douban";
 import {
   checkMediaInLibrary,
@@ -181,7 +182,7 @@ export function MediaEditForm({ item, allTags: initialTags, ratingHistory }: Edi
                   )}
                   {doubanRating.trim() !== "" && Number(doubanRating) > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-[4px] border border-douban/35 bg-douban/10 px-2 py-0.5 font-mono text-xs text-douban">
-                      豆瓣 {Number(doubanRating).toFixed(1)}
+                      豆瓣 {scopeLabel(item.progress && "totalSeasons" in item.progress ? item.progress.totalSeasons : null, item.doubanSeasons)} {Number(doubanRating).toFixed(1)}
                     </span>
                   )}
                 </div>

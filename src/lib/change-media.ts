@@ -6,11 +6,14 @@ import { normalizeDoubanUrl } from "@/lib/douban";
 import { STATUS_LABELS, STATUS_VALUES } from "@/lib/status";
 import { getLastEpisodeFromDetails, inferTvStatus, readSeasons } from "@/lib/progress";
 
+import { seasonSchema, readDoubanSeasons, storeSeasons } from "@/lib/douban-seasons";
+
 const editSchema = z.object({
   status: z.enum(STATUS_VALUES).optional(),
   rating: z.number().int().min(1).max(10).nullable().optional(),
   notes: z.string().nullable().optional(),
   playUrl: z.string().trim().refine(value => !/^(?:javascript|data|vbscript):/i.test(value)).nullable().optional(),
+  seasons: seasonSchema.optional(),
   doubanUrl: z.string().trim().refine(value => !!normalizeDoubanUrl(value)).nullable().optional(),
   doubanRating: z.number().min(0).max(10).nullable().optional(),
   doubanVotes: z.number().int().nonnegative().nullable().optional(),
@@ -28,7 +31,7 @@ export type MediaChanges = z.infer<typeof editSchema>;
 export async function changeMedia(id: number, input: MediaChanges) {
   const parsed = editSchema.safeParse(input);
   if (!parsed.success || !Number.isSafeInteger(id) || id < 1) return { error: "请检查评分、进度和链接格式" };
-  const { tv, watched, tagIds, newTags, status, ...fields } = parsed.data;
+  const { tv, seasons: bindings, watched, tagIds, newTags, status, ...fields } = parsed.data;
   await ensureMigrated();
   const [row] = await db.select({ item: mediaItems, series: tvProgress, film: movieProgress })
     .from(mediaItems)
@@ -110,6 +113,16 @@ export async function changeMedia(id: number, input: MediaChanges) {
   }
 
   const doubanUrl = fields.doubanUrl === undefined ? item.doubanUrl : normalizeDoubanUrl(fields.doubanUrl);
+  const next = bindings ?? readDoubanSeasons(item.doubanSeasons);
+  if (bindings) {
+    const valid = readSeasons(series?.seasonDetails ?? null).map(s => s.season_number);
+    if (!series || next.entries.some(e => valid.length ? !valid.includes(e.season) : e.season > (series.totalSeasons ?? 1))) {
+      return { error: "请先核对 TMDB 季号" };
+    }
+  }
+  if (next.entries.some(e => e.url === doubanUrl)) return { error: "多个季共用同一豆瓣条目时请选择全剧" };
+  const doubanSeasons = bindings ? storeSeasons(bindings) : item.doubanSeasons;
+  if (fields.doubanUrl !== undefined) fields.doubanUrl = doubanUrl;
   if (doubanUrl !== item.doubanUrl) {
     fields.doubanUrl = doubanUrl;
     // A different subject must never inherit the previous subject's score.
@@ -121,19 +134,23 @@ export async function changeMedia(id: number, input: MediaChanges) {
   const changedDouban = doubanUrl !== item.doubanUrl ||
     (fields.doubanRating !== undefined && fields.doubanRating !== item.doubanRating) ||
     (fields.doubanVotes !== undefined && fields.doubanVotes !== item.doubanVotes);
-  if (changedDouban) log("media_edited", "更新了豆瓣信息", { doubanUrl });
-  if (!writes.length && !history.length && !Object.entries(fields).some(([key, value]) => value !== item[key as keyof typeof item])) {
+  const changedSeasons = doubanSeasons !== item.doubanSeasons;
+  if (changedDouban || changedSeasons) log("media_edited", "更新了豆瓣信息", { doubanUrl });
+  if (!changedSeasons && !writes.length && !history.length && !Object.entries(fields).some(([key, value]) => value !== item[key as keyof typeof item])) {
     return { changed: false };
   }
+  const metadataOnly = !writes.length && !history.length && Object.keys(fields).every(k => k.startsWith("douban"));
   if (!logs.length) log("media_edited", "更新了观影记录");
   if (history.length) writes.push(db.insert(progressHistory).values(history));
   writes.push(db.insert(systemLogs).values(logs));
   await db.batch([
     db.update(mediaItems).set({
       ...fields,
+      ...(changedSeasons ? { doubanSeasons } : {}),
       ...(nextStatus !== item.status ? { status: nextStatus } : {}),
       ...(changedDouban ? { doubanUpdatedAt: fields.doubanRating != null ? new Date().toISOString() : null } : {}),
-      updatedAt: now,
+      // A metadata-only change must not move the item in the watch list.
+      ...(metadataOnly ? {} : { updatedAt: now }),
     }).where(and(eq(mediaItems.id, id), eq(mediaItems.tmdbId, item.tmdbId))),
     ...writes,
   ]);

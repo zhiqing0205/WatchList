@@ -1,8 +1,9 @@
+import { scopeLabel } from "./douban-seasons";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import { db, ensureMigrated } from "@/db";
-import { mediaItems as media, tvProgress as tv, movieProgress as movie, tags, mediaTags, siteConfig } from "@/db/schema";
+import { mediaItems as media, tvProgress as tv, movieProgress as movie, ratingHistory, tags, mediaTags, siteConfig } from "@/db/schema";
 import { HOMEPAGE_STATUS_ORDER, type StatusValue } from "@/lib/status";
 import { computeTvWatchedInfo, readSeasons } from "@/lib/progress";
 
@@ -20,6 +21,8 @@ const baseFields = {
   voteAverage: media.voteAverage,
   doubanUrl: media.doubanUrl,
   doubanRating: media.doubanRating,
+  doubanVotes: media.doubanVotes,
+  doubanSeasons: media.doubanSeasons,
   tvProgress: {
     currentSeason: tv.currentSeason,
     currentEpisode: tv.currentEpisode,
@@ -35,7 +38,7 @@ export async function getLibraryIndex() {
   const [rows, tagRows, links] = await db.batch([
     db.select({
       ...baseFields,
-      doubanVotes: media.doubanVotes,
+      tmdbId: media.tmdbId,
       doubanUpdatedAt: media.doubanUpdatedAt,
       originalTitle: media.originalTitle,
       movieProgress: { watched: movie.watched },
@@ -58,6 +61,7 @@ export async function getLibraryIndex() {
   return {
     rows: rows.map(row => ({
       ...row,
+      doubanScope: scopeLabel(row.tvProgress?.totalSeasons, row.doubanSeasons),
       originalTitle: row.originalTitle === row.title ? null : row.originalTitle,
       // Only season numbers and lengths are needed by the progress picker.
       tvProgress: row.tvProgress && {
@@ -92,6 +96,13 @@ export const getMediaItem = cache(async (id: number) => {
     tags: itemTags.map(({ tag }) => tag),
   };
 });
+
+export async function publicRatingHistory(mediaItemId: number) {
+  await ensureMigrated();
+  return db.select({ id: ratingHistory.id, voteAverage: ratingHistory.voteAverage, source: ratingHistory.source, recordedAt: ratingHistory.recordedAt })
+    .from(ratingHistory).where(eq(ratingHistory.mediaItemId, mediaItemId))
+    .orderBy(asc(ratingHistory.recordedAt));
+}
 
 export type EditItem = NonNullable<Awaited<ReturnType<typeof getMediaItem>>>;
 
@@ -142,14 +153,16 @@ function publicQuery({ field, dir, mediaType, status, search, tagSlug, page = 1 
 
 type PublicRow = Awaited<ReturnType<typeof publicQuery>>[number];
 
-function card(row: PublicRow) {
+function card(row: PublicRow, show: boolean) {
   const { tvProgress } = row;
   const tvInfo = tvProgress && computeTvWatchedInfo(tvProgress);
   return {
     id: row.id, title: row.title, mediaType: row.mediaType, status: row.status,
     releaseDate: row.releaseDate, sortOrder: row.sortOrder, originCountry: row.originCountry,
     genres: row.genres, overview: row.overview, posterPath: row.posterPath, backdropPath: row.backdropPath,
-    voteAverage: row.voteAverage, doubanRating: row.doubanRating, doubanUrl: row.doubanUrl, playUrl: row.playUrl,
+    voteAverage: row.voteAverage, doubanRating: show ? row.doubanRating : null, doubanUrl: show ? row.doubanUrl : null,
+    doubanScope: show ? scopeLabel(tvProgress?.totalSeasons, row.doubanSeasons) : "",
+    doubanVotes: show ? row.doubanVotes : null, playUrl: row.playUrl,
     tv: tvInfo && tvProgress && {
       season: tvProgress.currentSeason ?? 1,
       episode: tvProgress.currentEpisode ?? 0,
@@ -175,7 +188,7 @@ export async function getCatalog(options: CatalogOptions, limit = 20) {
   ]);
   const total = rows[0]?.total ?? 0;
   return {
-    items: rows.map(card),
+    items: rows.map(row => card(row, settings?.value !== "false")),
     total,
     totalPages: Math.ceil(total / limit),
     tags: allTags,
@@ -195,7 +208,7 @@ async function homeCatalog(sorts: Record<string, CatalogSort>) {
     ),
   ]);
   const shelf = (status: string, rows: PublicRow[]) => ({
-    status, total: rows[0]?.total ?? 0, items: rows.map(card),
+    status, total: rows[0]?.total ?? 0, items: rows.map(row => card(row, settings?.value !== "false")),
   });
   const shelves = groups.map((rows, index) => shelf(HOMEPAGE_STATUS_ORDER[index], rows));
   shelves.splice(HOMEPAGE_STATUS_ORDER.indexOf("planned") + 1, 0, shelf("movie", movieRows));
@@ -206,7 +219,7 @@ async function homeCatalog(sorts: Record<string, CatalogSort>) {
   };
 }
 
-const cachedHome = unstable_cache(() => homeCatalog({}), ["home-shelves-v2"], {
+const cachedHome = unstable_cache(() => homeCatalog({}), ["home-shelves-v3"], {
   revalidate: 300,
   tags: [CATALOG_TAG],
 });

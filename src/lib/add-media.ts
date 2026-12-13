@@ -6,7 +6,8 @@ import type { TmdbMediaDetails } from "@/lib/tmdb";
 
 export async function addMediaFromTmdb(
   details: TmdbMediaDetails,
-  mediaType: "movie" | "tv"
+  mediaType: "movie" | "tv",
+  binding?: Pick<typeof mediaItems.$inferInsert, "doubanUrl" | "doubanRating" | "doubanVotes" | "doubanUpdatedAt" | "doubanSeasons">,
 ) {
   await ensureMigrated();
   const title = details.title || details.name || "Unknown";
@@ -35,6 +36,7 @@ export async function addMediaFromTmdb(
       genres,
       originCountry,
       status: initialStatus,
+      ...binding,
     })
     .returning({ id: mediaItems.id });
 
@@ -64,6 +66,9 @@ export async function addMediaFromTmdb(
   }
   if (details.vote_average > 0) extra.push(db.insert(ratingHistory).values({
     mediaItemId: itemId, voteAverage: details.vote_average, source: "tmdb",
+  }));
+  if (binding?.doubanRating) extra.push(db.insert(ratingHistory).values({
+    mediaItemId: itemId, voteAverage: binding.doubanRating, source: "douban",
   }));
   try {
     const [[inserted]] = await db.batch([

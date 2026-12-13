@@ -6,6 +6,7 @@ import { matchDouban, type DoubanCandidate } from "@/lib/douban-match";
 import { configValues, recordRatingSnapshot, writeSystemLog } from "@/lib/activity";
 import { invalidateCatalog } from "@/lib/invalidate";
 import { readSeasons } from "@/lib/progress";
+import { readDoubanSeasons, storeSeasons } from "@/lib/douban-seasons";
 import { doubanStatsPatch } from "@/lib/douban-rating";
 
 const missing = sql`coalesce(trim(${media.doubanUrl}), '') = ''`;
@@ -104,7 +105,7 @@ export async function matchNewItem(id: number) {
 // subjects must not occupy the first positions in the queue forever.
 export async function runDoubanMaintenance(deadline: number) {
   const config = await configValues(["douban_sync_in_cron", "douban_sync_interval_days", "douban_proxy_url", "auto_match_douban", "douban_match_cursor"]);
-  let linked = 0, paused = false;
+  let linked = 0, paused = false, seasonsUpdated = 0;
   let ratings = { checked: 0, changed: 0, noScore: 0, failed: 0 };
   if (config.auto_match_douban !== "false" && Date.now() < deadline) {
     const cursor = Number(config.douban_match_cursor) || 0;
@@ -124,17 +125,51 @@ export async function runDoubanMaintenance(deadline: number) {
   if (!paused && config.douban_sync_in_cron !== "false" && Date.now() < deadline) {
     const interval = Math.min(60, Math.max(1, Number(config.douban_sync_interval_days) || 7));
     const cutoff = new Date(Date.now() - interval * 86400000).toISOString();
+    const seasonRows = await db.select({ id: media.id, raw: media.doubanSeasons })
+      .from(media).where(sql`${media.doubanSeasons} IS NOT NULL`);
+    const due = seasonRows.flatMap(row => readDoubanSeasons(row.raw).entries
+      .filter(e => !e.checkedAt || e.checkedAt < cutoff)
+      .map(e => ({ id: row.id, ...e })))
+      .sort((a, b) => (a.checkedAt ?? "").localeCompare(b.checkedAt ?? "")).slice(0, 3);
+    // Reserve a few daily checks for subsequent seasons without mixing their
+    // scores into the main subject's history or replacing a concurrent edit.
+    for (const entry of due) {
+      if (Date.now() + 5000 >= deadline) break;
+      const row = seasonRows.find(row => row.id === entry.id);
+      if (!row?.raw) continue;
+      try {
+        const stats = await fetchDoubanRating(entry.url, { mediaType: "tv", proxyUrl: config.douban_proxy_url });
+        const data = readDoubanSeasons(row.raw);
+        const current = data.entries.find(e => e.season === entry.season && e.url === entry.url);
+        if (!current) continue;
+        current.rating = stats.rating ?? current.rating;
+        current.votes = stats.votes ?? current.votes;
+        current.checkedAt = new Date().toISOString();
+        const next = storeSeasons(data);
+        const [written] = await db.update(media).set({ doubanSeasons: next })
+          .where(and(eq(media.id, row.id), eq(media.doubanSeasons, row.raw))).returning({ id: media.id });
+        if (written) { row.raw = next; seasonsUpdated++; }
+      } catch {
+        paused = true;
+        await writeSystemLog("warn", "douban_cron_sync", "分季评分暂不可用，已保留原数据并暂停本轮同步",
+          { id: entry.id, season: entry.season });
+        break;
+      }
+      await delay(3500);
+    }
+    if (seasonsUpdated) invalidateCatalog();
+    if (paused || Date.now() >= deadline) return { linked, ...ratings, paused, seasonsUpdated };
     const rows = await db.select({ id: media.id }).from(media).where(and(
       sql`coalesce(trim(${media.doubanUrl}), '') != ''`,
       sql`coalesce(${media.doubanUpdatedAt}, '') < ${cutoff}`,
-    )).orderBy(asc(media.doubanUpdatedAt), media.id).limit(16);
+    )).orderBy(asc(media.doubanUpdatedAt), media.id).limit(16 - seasonsUpdated);
     if (rows.length) {
       const result = await syncDoubanRatings(rows.map(row => row.id), { source: "cron", deadline });
       ratings = result;
       paused = result.paused;
     }
   }
-  return { linked, ...ratings, paused };
+  return { linked, ...ratings, paused, seasonsUpdated };
 }
 
 type RatingOptions = {

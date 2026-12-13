@@ -23,11 +23,11 @@ export function StatusSection({ status, items, total, showDoubanRating, tags, so
   if (sort?.dir) query.set("dir", sort.dir);
 
   return (
-    <section aria-label={label} className="scroll-mt-24">
+    <section aria-label={label} className="cinema-shelf scroll-mt-24">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-3 md:mb-5">
-        <div className="flex items-baseline gap-2.5">
-          <h2 className="text-xl font-semibold tracking-wide text-white md:text-2xl">{label}</h2>
-          <span className="text-sm text-white/45 tabular-nums">{total}</span>
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-[1.35rem] font-semibold tracking-wider text-white md:text-[1.65rem]">{label}</h2>
+          <span className="font-mono text-xs text-white/55 tabular-nums md:text-sm">{total} 部</span>
         </div>
         <div className="flex items-center gap-3 text-xs text-white/60 sm:gap-6 sm:text-sm">
           {tags && <TagMenu tags={tags} />}

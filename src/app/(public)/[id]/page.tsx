@@ -1,15 +1,15 @@
 export const dynamic = "force-dynamic";
 
-import { getMediaItem } from "@/lib/catalog";
+import { getMediaItem, publicRatingHistory } from "@/lib/catalog";
 import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  getRatingHistory,
   getPublicDisplayConfig,
 } from "@/app/admin/_actions/media";
 import { getImageUrl, getCountryName, getMediaDetails } from "@/lib/tmdb";
+import { readDoubanSeasons, scopeLabel } from "@/lib/douban-seasons";
 import { formatDoubanVotes } from "@/lib/douban";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -64,7 +64,7 @@ export default async function MediaDetailPage({ params }: Props) {
     getMediaItem(mediaId),
     auth(),
     getPublicDisplayConfig(),
-    getRatingHistory(mediaId),
+    publicRatingHistory(mediaId),
   ]);
   if (!item?.isVisible) notFound();
   const isLoggedIn = !!session?.user;
@@ -91,7 +91,9 @@ export default async function MediaDetailPage({ params }: Props) {
         ? 100
         : 0
       : tvInfo?.progressPercent || 0;
-  const doubanVotesText = formatDoubanVotes(item.doubanVotes);
+  const scope = scopeLabel(tvProg?.totalSeasons, item.doubanSeasons);
+  const extra = showDoubanRating ? readDoubanSeasons(item.doubanSeasons).entries : [];
+  const doubanVotesText = item.doubanVotes ? item.doubanVotes.toLocaleString("zh-CN") + " 人评价" : "";
 
   const hasDoubanRating =
     showDoubanRating && item.doubanRating != null && item.doubanRating > 0;
@@ -105,7 +107,7 @@ export default async function MediaDetailPage({ params }: Props) {
       <section className="relative isolate overflow-hidden">
         {item.backdropPath && (
           <div className="absolute inset-0 -z-20 max-md:h-[390px]">
-            <Image src={getImageUrl(item.backdropPath, "w1280")} alt="" fill sizes="100vw"
+            <Image src={getImageUrl(item.backdropPath, "original")} quality={90} alt="" fill sizes="(max-width: 767px) 700px, 100vw"
               className="object-cover object-[58%_30%]" fetchPriority="high" loading="eager" />
           </div>
         )}
@@ -115,7 +117,7 @@ export default async function MediaDetailPage({ params }: Props) {
           <div className={`grid items-end gap-x-5 gap-y-5 md:gap-x-8 md:pt-20 lg:pt-28 ${item.posterPath ? "grid-cols-[82px_minmax(0,1fr)] md:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[210px_minmax(0,1fr)]" : "grid-cols-1"} ${item.backdropPath ? "pt-36" : "pt-10"}`}>
             {item.posterPath && (
               <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-white/5 shadow-2xl ring-1 ring-white/20 md:row-span-2 md:rounded-xl">
-                <Image src={getImageUrl(item.posterPath, "w500")} alt={item.title} sizes="(max-width: 767px) 82px, 210px" fill className="object-cover" loading="eager" />
+                <Image src={getImageUrl(item.posterPath, "w780")} quality={85} alt={item.title} sizes="(max-width: 767px) 82px, 210px" fill className="object-cover" loading="eager" />
               </div>
             )}
             <div className="min-w-0 text-white">
@@ -125,7 +127,7 @@ export default async function MediaDetailPage({ params }: Props) {
                   <Star size={14} fill="currentColor" />{item.voteAverage!.toFixed(1)}<span className="text-[10px]">TMDB</span>
                 </span>}
                 {hasDoubanRating && <span className="font-semibold text-[#78efa6]" title={doubanVotesText ?? undefined}>
-                  豆瓣 {item.doubanRating!.toFixed(1)}
+                  豆瓣 {scope} {item.doubanRating!.toFixed(1)}
                 </span>}
               </div>
               <h1 className="font-serif text-3xl leading-[1.2] font-bold tracking-[.04em] break-words drop-shadow-lg md:text-5xl lg:text-6xl">{item.title}</h1>
@@ -220,15 +222,23 @@ export default async function MediaDetailPage({ params }: Props) {
 
         {/* Right sidebar */}
         <div className="space-y-6 lg:col-span-4 lg:first-of-type:col-span-12 lg:[div:empty+&]:col-span-12">
-          {/* Glowing SVG Rating Trend */}
+          {extra.length > 0 && <section className="space-y-3 rounded-[14px] border border-white/10 bg-white/[.035] p-5">
+            <h2 className="font-semibold">分季豆瓣评分</h2>
+            {[...(item.doubanUrl ? [{ season: 1, url: item.doubanUrl, rating: item.doubanRating, votes: item.doubanVotes }] : []),
+              ...extra].map(e => <a key={e.season} href={e.url} target="_blank" rel="noreferrer"
+              className="flex items-center gap-3 border-t border-white/10 pt-3 text-sm hover:text-douban">
+              第 {e.season} 季 <strong className="text-[#78efa6]">{e.rating?.toFixed(1) ?? "暂无评分"}</strong>
+              <span className="ml-auto text-xs text-white/60" title={e.votes ? e.votes.toLocaleString("zh-CN") + " 人评价" : ""}>{formatDoubanVotes(e.votes)} ↗</span>
+            </a>)}
+          </section>}
           <section className="rounded-[14px] border border-white/10 bg-white/[.035] p-5">
             <div className="mb-3 flex items-center justify-between border-b border-[#2B3444] pb-2.5">
               <h2 className="font-display text-base font-semibold text-[#F5F2E9]">
-                评分轨迹
+                评分轨迹{showDoubanRating && scope && item.doubanUrl && <span className="ml-2 text-xs text-white/55">豆瓣 · {scope}</span>}
               </h2>
 
             </div>
-            <RatingTrendChart data={ratingHistoryData} currentRating={item.voteAverage} />
+            <RatingTrendChart data={showDoubanRating ? ratingHistoryData : ratingHistoryData.filter(row => row.source !== "douban")} currentRating={item.voteAverage} />
           </section>
 
           {/* Metadata & Tags */}

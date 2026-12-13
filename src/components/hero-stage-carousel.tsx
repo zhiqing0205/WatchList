@@ -27,6 +27,28 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
   const size = items.length;
   const active = size ? index % size : 0;
   const slide = items[active];
+  const [tone, setTone] = useState<Record<number, string>>({});
+
+  function rememberTone(image: HTMLImageElement, id: number) {
+    if (tone[id]) return;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(image, 0, 0, 1, 1);
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      setTone(previous => ({ ...previous, [id]: `rgb(${r}, ${g}, ${b})` }));
+    } catch { /* Cross-origin images keep the default ambient color. */ }
+  }
+
+  const currentTone = slide && tone[slide.id];
+  useEffect(() => {
+    const shell = hero.current?.closest<HTMLElement>(".cinema-shell");
+    if (!shell || !currentTone) return;
+    shell.style.setProperty("--tint", currentTone);
+    return () => { shell.style.removeProperty("--tint"); };
+  }, [currentTone]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -68,7 +90,7 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
   const thumbClass = "grid size-9 shrink-0 place-items-center rounded-full border border-white/25 bg-black/20 text-white transition-colors hover:border-primary hover:text-primary";
   return (
     <section ref={hero} aria-label="精选影视" aria-roledescription="轮播"
-      className="cinema-hero relative isolate flex flex-col justify-end overflow-hidden bg-background"
+      className="cinema-hero relative isolate flex flex-col justify-end overflow-hidden"
       onTouchStart={event => {
         const finger = event.touches[0];
         touch.current = { x: finger.clientX, y: finger.clientY };
@@ -91,10 +113,10 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
           if (!visible && (!ready || (i !== (active + size - 1) % size && i !== (active + 1) % size))) return null;
           return (
             <div key={item.id} className={`absolute inset-0 transition-opacity duration-700 ${visible ? "opacity-100" : "opacity-0"}`}>
-              <Image alt="" src={getImageUrl(item.backdropPath || item.posterPath, item.backdropPath ? "w1280" : "w780")}
-                onLoad={() => setReady(true)}
+              <Image alt="" src={getImageUrl(item.backdropPath || item.posterPath, "original")} quality={90}
+                onLoad={event => { setReady(true); rememberTone(event.currentTarget, item.id); }}
                 onError={() => setReady(true)}
-                fill sizes="100vw" fetchPriority={visible ? "high" : "low"} loading={visible ? "eager" : "lazy"}
+                fill sizes="(max-width: 767px) 850px, 100vw" fetchPriority={visible ? "high" : "low"} loading={visible ? "eager" : "lazy"}
                 className={`cinema-picture object-cover ${visible ? "cinema-drift" : ""}`}
                 style={{ animationPlayState: stopped ? "paused" : "running" }} />
             </div>
@@ -116,7 +138,7 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
             {!!slide.voteAverage && <span className="inline-flex items-center gap-1 font-semibold text-primary" title="TMDB 评分">
               <Star className="size-4 fill-current" />{slide.voteAverage.toFixed(1)} <span className="text-[10px] tracking-wide">TMDB</span>
             </span>}
-            {showDoubanRating && !!slide.doubanRating && <span className="font-semibold text-[#72e69b]">豆瓣 {slide.doubanRating.toFixed(1)}</span>}
+            {showDoubanRating && !!slide.doubanRating && <span className="font-semibold text-[#72e69b]">豆瓣 {slide.doubanScope} {slide.doubanRating.toFixed(1)}{!!slide.doubanVotes && <span className="ml-1.5 text-xs font-normal text-white/70">{slide.doubanVotes.toLocaleString("zh-CN")} 人评价</span>}</span>}
             <span>{meta.join("  ·  ")}</span>
           </div>
           {slide.overview && <p className="mt-4 line-clamp-2 max-w-lg text-sm leading-6 text-white/75 drop-shadow md:text-[15px] md:leading-7">{slide.overview}</p>}

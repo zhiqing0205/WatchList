@@ -62,7 +62,11 @@ export default function LibraryTagsPage() {
   };
 
   useEffect(() => {
-    loadTags();
+    let active = true;
+    getAllTags().then(data => { if (active) setTags(data); })
+      .catch(() => toast.error("读取标签失败"))
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const handleToggleExpand = async (tagId: number) => {

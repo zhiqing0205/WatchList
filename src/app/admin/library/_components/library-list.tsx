@@ -74,7 +74,7 @@ export function LibraryList({ table }: { table: LibraryTable }) {
             <Tags size={15} /><span className="hidden lg:inline">标签管理</span>
           </Link>
           <SyncMenu rows={index.rows} />
-          <AddMediaButton />
+          <AddMediaButton library={index.rows.map(row => row.tmdbId)} />
         </div>
       </div>
       <div className="space-y-4">
@@ -243,7 +243,7 @@ function LibraryEntry({ item, checked, tags, onSelect, onEdit, onRating, onTag }
             </button>}
             {item.doubanUrl && <a href={item.doubanUrl} target="_blank" rel="noreferrer" title={item.doubanVotes ? `豆瓣 · ${item.doubanVotes.toLocaleString("zh-CN")} 人评价` : "豆瓣条目"}
               className="inline-flex items-center gap-1 text-douban">
-              豆瓣 {item.doubanRating?.toFixed(1) || (doubanState(item) === "unrated" ? "暂无评分" : "待获取")}
+              豆瓣 {item.doubanScope} {item.doubanRating?.toFixed(1) || (doubanState(item) === "unrated" ? "暂无评分" : "待获取")}
               {!!item.doubanVotes && <span className="text-douban/80">· {formatDoubanVotes(item.doubanVotes)}</span>}
               <ExternalLink size={11} /></a>}
             {item.rating && <span>我的 {item.rating}</span>}

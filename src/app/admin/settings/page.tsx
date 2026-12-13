@@ -52,7 +52,6 @@ export default function SettingsPage() {
         setConfig(data as Record<string, string>);
         setWebdavUrl(data.webdav_url || "");
         setWebdavUsername(data.webdav_username || "");
-        setWebdavPassword(data.webdav_password || "");
         setLastBackupTime(data.last_backup_time || null);
       } catch { toast.error("读取设置失败，请刷新重试"); }
       finally { setLoading(false); }
@@ -106,6 +105,8 @@ export default function SettingsPage() {
         username: webdavUsername,
         password: webdavPassword,
       });
+      if (webdavPassword) setConfig(prev => ({ ...prev, webdav_password_configured: "true" }));
+      setWebdavPassword("");
       toast.success("WebDAV 配置已保存");
     } catch {
       toast.error("保存失败");
@@ -173,6 +174,9 @@ export default function SettingsPage() {
     setImporting(true);
     try {
       const text = await file.text();
+      const count = JSON.parse(text)?.tables?.media_items?.length;
+      if (!count) { toast.error("备份无有效片单，已取消恢复"); return; }
+      if (!window.confirm("将用备份中的 " + count + " 部影视替换当前片库、进度和评分历史。确认恢复？")) return;
       const result = await importData(text);
       toast.success(result.message);
     } catch (err) {
@@ -260,6 +264,7 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">豆瓣配置</CardTitle>
+          {config.cron_configured === "false" && <p className="text-xs text-amber-400">请在部署设置中配置 CRON_SECRET，保护定时任务接口。</p>}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between gap-4 rounded-[6px] border border-border bg-background/60 p-3">
@@ -294,7 +299,7 @@ export default function SettingsPage() {
             <div className="space-y-0.5">
               <Label className="text-sm font-medium">定期更新豆瓣评分</Label>
               <p className="text-xs text-muted-foreground">
-                每天优先检查最久未更新的 8 部已关联影视。服务暂不可用时暂停本轮请求，保留原评分。
+                每天最多检查 16 部到期的已关联影视，优先补齐评分和人数。服务暂不可用时暂停本轮请求，保留原评分。
               </p>
             </div>
             <Switch
@@ -385,7 +390,7 @@ export default function SettingsPage() {
               type="password"
               value={webdavPassword}
               onChange={(e) => setWebdavPassword(e.target.value)}
-              placeholder="password"
+              placeholder={config.webdav_password_configured === "true" ? "已设置，留空保留原密码" : "请输入 WebDAV 密码"}
             />
           </div>
 

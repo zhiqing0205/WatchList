@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { configValues } from "@/lib/activity";
+import { lookupSubjects } from "@/lib/douban";
 import { auth } from "@/lib/auth";
 import { findDoubanForItem, syncDoubanLinks, syncDoubanRatings } from "@/lib/douban-sync";
 
@@ -17,6 +19,7 @@ const candidate = z.object({
   votes: z.number().int().nonnegative().optional(),
 });
 const bodySchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("lookup"), query: z.string().trim().min(1).max(120) }),
   z.object({ mode: z.literal("search"), id }),
   z.object({ mode: z.literal("ratings"), ids: z.array(id).min(1).max(3), onlyMissing: z.boolean().optional() }),
   z.object({ mode: z.literal("sync"), ids: z.array(id).min(1).max(4) }),
@@ -35,8 +38,13 @@ export async function POST(request: Request) {
   if (data.mode === "ratings") return Response.json(await syncDoubanRatings(data.ids, {
     source: "manual", onlyMissing: data.onlyMissing, deadline: Date.now() + 39500,
   }));
-  if (data.mode === "search") {
+  if (data.mode === "lookup" || data.mode === "search") {
     try {
+      if (data.mode === "lookup") {
+        const config = await configValues(["douban_proxy_url"]);
+        const candidates = await lookupSubjects(data.query, config.douban_proxy_url);
+        return Response.json({ candidates });
+      }
       const result = await findDoubanForItem(data.id);
       return result ? Response.json(result) : Response.json({ error: "条目不存在" }, { status: 404 });
     } catch {
