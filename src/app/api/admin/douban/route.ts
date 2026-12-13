@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { findDoubanForItem, syncDoubanLinks } from "@/lib/douban-sync";
+import { findDoubanForItem, syncDoubanLinks, syncDoubanRatings } from "@/lib/douban-sync";
 
 export const maxDuration = 60;
 
@@ -18,6 +18,7 @@ const candidate = z.object({
 });
 const bodySchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("search"), id }),
+  z.object({ mode: z.literal("ratings"), ids: z.array(id).min(1).max(3), onlyMissing: z.boolean().optional() }),
   z.object({ mode: z.literal("sync"), ids: z.array(id).min(1).max(4) }),
   z.object({
     mode: z.literal("apply"),
@@ -31,6 +32,9 @@ export async function POST(request: Request) {
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "参数有误" }, { status: 400 });
   const data = body.data;
+  if (data.mode === "ratings") return Response.json(await syncDoubanRatings(data.ids, {
+    source: "manual", onlyMissing: data.onlyMissing, deadline: Date.now() + 39500,
+  }));
   if (data.mode === "search") {
     try {
       const result = await findDoubanForItem(data.id);
@@ -40,5 +44,5 @@ export async function POST(request: Request) {
     }
   }
   if (data.mode === "apply") return Response.json(await syncDoubanLinks(data.entries.map(e => e.id), data.entries));
-  return Response.json(await syncDoubanLinks(data.ids));
+  return Response.json(await syncDoubanLinks(data.ids, undefined, Date.now() + 38500));
 }

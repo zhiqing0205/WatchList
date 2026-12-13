@@ -1,11 +1,12 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, ensureMigrated } from "@/db";
 import { mediaItems as media, tvProgress, siteConfig } from "@/db/schema";
-import { fetchDoubanRating, normalizeDoubanUrl, searchDouban } from "@/lib/douban";
+import { DoubanUnavailable, fetchDoubanRating, normalizeDoubanUrl, searchDouban } from "@/lib/douban";
 import { matchDouban, type DoubanCandidate } from "@/lib/douban-match";
 import { configValues, recordRatingSnapshot, writeSystemLog } from "@/lib/activity";
 import { invalidateCatalog } from "@/lib/invalidate";
 import { readSeasons } from "@/lib/progress";
+import { doubanStatsPatch } from "@/lib/douban-rating";
 
 const missing = sql`coalesce(trim(${media.doubanUrl}), '') = ''`;
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -79,7 +80,13 @@ export async function syncDoubanLinks(ids: number[], supplied?: CandidateSet[], 
     }
     if (await linkOne(item, candidates)) linked.push(item.id);
   }
-  if (linked.length) invalidateCatalog();
+  if (linked.length) {
+    invalidateCatalog();
+    if (!supplied && !paused) {
+      const result = await syncDoubanRatings(linked, { source: "link", deadline, onlyMissing: true });
+      paused = result.paused;
+    }
+  }
   if (linked.length || failed) {
     await writeSystemLog(paused ? "warn" : "info", "douban_match",
       `豆瓣匹配 · 补齐 ${linked.length} 部，核对 ${checked} 部${paused ? "，服务暂不可用，已暂停请求" : ""}`,
@@ -97,7 +104,8 @@ export async function matchNewItem(id: number) {
 // subjects must not occupy the first positions in the queue forever.
 export async function runDoubanMaintenance(deadline: number) {
   const config = await configValues(["douban_sync_in_cron", "douban_sync_interval_days", "douban_proxy_url", "auto_match_douban", "douban_match_cursor"]);
-  let linked = 0, checked = 0, changed = 0, noScore = 0, paused = false;
+  let linked = 0, paused = false;
+  let ratings = { checked: 0, changed: 0, noScore: 0, failed: 0 };
   if (config.auto_match_douban !== "false" && Date.now() < deadline) {
     const cursor = Number(config.douban_match_cursor) || 0;
     const rows = await db.select({ id: media.id }).from(media)
@@ -116,42 +124,87 @@ export async function runDoubanMaintenance(deadline: number) {
   if (!paused && config.douban_sync_in_cron !== "false" && Date.now() < deadline) {
     const interval = Math.min(60, Math.max(1, Number(config.douban_sync_interval_days) || 7));
     const cutoff = new Date(Date.now() - interval * 86400000).toISOString();
-    const rows = await db.select({
-      id: media.id, title: media.title, mediaType: media.mediaType, url: media.doubanUrl, previous: media.doubanRating,
-    }).from(media).where(and(
+    const rows = await db.select({ id: media.id }).from(media).where(and(
       sql`coalesce(trim(${media.doubanUrl}), '') != ''`,
       sql`coalesce(${media.doubanUpdatedAt}, '') < ${cutoff}`,
-    )).orderBy(asc(media.doubanUpdatedAt), media.id).limit(8);
-    for (const item of rows) {
-      if (!item.url || Date.now() >= deadline) break;
-      if (checked || linked) await delay(2000);
-      let result;
-      try {
-        result = await fetchDoubanRating(item.url, { mediaType: item.mediaType, proxyUrl: config.douban_proxy_url });
-      } catch {
-        paused = true;
-        await writeSystemLog("warn", "douban_cron_sync", "豆瓣评分暂不可用，已停止本轮请求，保留原评分", { id: item.id, checked });
-        break;
-      }
-      const [updated] = await db.update(media).set({
-        ...(result.rating != null ? { doubanRating: result.rating, doubanVotes: result.votes ?? undefined } : {}),
-        doubanUpdatedAt: new Date().toISOString(),
-      }).where(and(eq(media.id, item.id), eq(media.doubanUrl, item.url))).returning({ id: media.id });
-      if (!updated) continue;
-      checked++;
-      if (result.rating == null) { noScore++; continue; }
-      await recordRatingSnapshot(item.id, result.rating, "douban");
-      if (item.previous != null && Math.abs(result.rating - item.previous) >= 0.05) {
-        changed++;
-        await writeSystemLog("info", "douban_rating_changed",
-          `「${item.title}」豆瓣评分 ${item.previous.toFixed(1)} → ${result.rating.toFixed(1)}`,
-          { id: item.id, from: item.previous, to: result.rating });
-      }
-    }
-    if (checked) {
-      invalidateCatalog();
-      await writeSystemLog("info", "douban_cron_sync", `豆瓣轮询 · 检查 ${checked} 部，变化 ${changed} 部，暂无评分 ${noScore} 部`);
+    )).orderBy(asc(media.doubanUpdatedAt), media.id).limit(16);
+    if (rows.length) {
+      const result = await syncDoubanRatings(rows.map(row => row.id), { source: "cron", deadline });
+      ratings = result;
+      paused = result.paused;
     }
   }
-  return { linked, checked, changed, noScore, paused };
+  return { linked, ...ratings, paused };
+}
+
+type RatingOptions = {
+  source: "manual" | "cron" | "link";
+  deadline?: number;
+  onlyMissing?: boolean;
+};
+
+// Only the server reads Douban scores. Never trust a score from a browser batch.
+// Compare the old URL and timestamp again after the network round trip, so a
+// manual edit or rebinding takes precedence. Don't touch the library sort date.
+export async function syncDoubanRatings(ids: number[], {
+  source, deadline = Infinity, onlyMissing = false,
+}: RatingOptions) {
+  await ensureMigrated();
+  const [rows, config] = await Promise.all([
+    db.select({
+      id: media.id, title: media.title, mediaType: media.mediaType, url: media.doubanUrl,
+      previous: media.doubanRating, votes: media.doubanVotes, lastCheck: media.doubanUpdatedAt,
+    }).from(media).where(inArray(media.id, ids)).orderBy(asc(media.doubanUpdatedAt), media.id),
+    configValues(["douban_proxy_url"]),
+  ]);
+  let checked = 0, success = 0, changed = 0, noScore = 0, failed = 0, skipped = 0;
+  let paused = false;
+  const updated: number[] = [];
+  const failures: number[] = [];
+  for (const item of rows) {
+    const url = item.url;
+    if (!url || !normalizeDoubanUrl(url) || (onlyMissing && item.previous && item.votes)) {
+      skipped++;
+      continue;
+    }
+    if (Date.now() >= deadline) break;
+    if (checked || source === "link") await delay(3500);
+    if (Date.now() >= deadline) break;
+    checked++;
+    let result;
+    try {
+      result = await fetchDoubanRating(url, { mediaType: item.mediaType, proxyUrl: config.douban_proxy_url });
+    } catch (error) {
+      failed++;
+      failures.push(item.id);
+      if (error instanceof DoubanUnavailable || failed >= 2) {
+        paused = true;
+        break;
+      }
+      continue;
+    }
+    const [written] = await db.update(media).set(doubanStatsPatch(result, new Date().toISOString()))
+      .where(and(eq(media.id, item.id), eq(media.doubanUrl, url), sql`${media.doubanUpdatedAt} IS ${item.lastCheck}`))
+      .returning({ id: media.id });
+    if (!written) continue;
+    updated.push(item.id);
+    if (result.rating == null) { noScore++; continue; }
+    success++;
+    await recordRatingSnapshot(item.id, result.rating, "douban");
+    if (item.previous != null && Math.abs(result.rating - item.previous) >= 0.05) {
+      changed++;
+      await writeSystemLog("info", "douban_rating_changed",
+        `「${item.title}」豆瓣评分 ${item.previous.toFixed(1)} → ${result.rating.toFixed(1)}`,
+        { id: item.id, from: item.previous, to: result.rating });
+    }
+  }
+  if (updated.length) invalidateCatalog();
+  if (checked) {
+    const message = [`豆瓣评分与人数 · 获取评分 ${success} 部`, noScore && `暂未开分 ${noScore} 部`,
+      failed && `未能获取 ${failed} 部`, paused && "本轮已暂停，原数据保留"].filter(Boolean).join("，");
+    await writeSystemLog(failed ? "warn" : "info", source === "cron" ? "douban_cron_sync" : "douban_ratings",
+      message, { ids: updated, failures });
+  }
+  return { checked, success, changed, noScore, failed, skipped, paused, updated, failures,
+    pending: rows.length - checked - skipped };
 }

@@ -35,6 +35,8 @@ export async function getLibraryIndex() {
   const [rows, tagRows, links] = await db.batch([
     db.select({
       ...baseFields,
+      doubanVotes: media.doubanVotes,
+      doubanUpdatedAt: media.doubanUpdatedAt,
       originalTitle: media.originalTitle,
       movieProgress: { watched: movie.watched },
       isVisible: media.isVisible,

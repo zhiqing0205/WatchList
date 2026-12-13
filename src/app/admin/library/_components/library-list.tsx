@@ -14,6 +14,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { doubanState } from "@/lib/douban-rating";
+import { formatDoubanVotes } from "@/lib/douban";
 import { getImageUrl } from "@/lib/tmdb";
 import { STATUS_LABELS } from "@/lib/status";
 import { LIBRARY_SORTS, filterLibrary, sortKey } from "@/lib/library-sort";
@@ -49,7 +51,7 @@ export function LibraryList({ table }: { table: LibraryTable }) {
   const status = params.get("status") || "";
   const type = params.get("type") || "";
   const search = params.get("search") || "";
-  const missing = params.get("douban") === "missing";
+  const douban = params.get("douban") || "";
   const change: Change = changes => {
     const next = new URLSearchParams(window.location.search);
     for (const [key, value] of Object.entries(changes)) {
@@ -109,12 +111,21 @@ export function LibraryList({ table }: { table: LibraryTable }) {
             <button key={value} aria-pressed={status === value} onClick={() => change({ status: value })}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm ${status === value ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>{label}</button>
           ))}
-          <button aria-pressed={missing} onClick={() => change({ douban: missing ? "" : "missing" })}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs ${missing ? "border-primary/30 bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}>缺豆瓣链接</button>
+          <label className="relative">
+            <select aria-label="豆瓣状态" value={douban} onChange={e => change({ douban: e.target.value })}
+              className={`h-9 appearance-none rounded-lg border bg-card pr-7 pl-3 text-xs ${douban ? "border-douban/40 text-douban" : "text-muted-foreground"}`}>
+              <option value="">豆瓣状态</option>
+              <option value="missing">缺豆瓣链接</option>
+              <option value="incomplete">评分或人数待获取</option>
+              <option value="unrated">豆瓣暂未开分</option>
+              <option value="complete">已有评分和人数</option>
+            </select>
+            <ChevronDown size={13} className="pointer-events-none absolute top-3 right-2" />
+          </label>
           {["tag", "genre"].map(key => params.get(key) && <button key={key} onClick={() => change({ [key]: "" })} className={buttonStyle}>
             {params.get(key)}<X size={13} />
           </button>)}
-          {(type || search || status || missing || params.get("tag") || params.get("genre")) && (
+          {(type || search || status || douban || params.get("tag") || params.get("genre")) && (
             <button className="ml-1 text-xs text-muted-foreground hover:text-primary" onClick={() => change({
               status: "", type: "", search: "", genre: "", tag: "", douban: "",
             })}>清除筛选</button>
@@ -230,8 +241,11 @@ function LibraryEntry({ item, checked, tags, onSelect, onEdit, onRating, onTag }
             {!!item.voteAverage && <button type="button" onClick={onRating} title="查看 TMDB 评分历史" className="inline-flex items-center gap-1 text-[#ffc361]">
               <Star size={11} fill="currentColor" />{item.voteAverage.toFixed(1)}
             </button>}
-            {item.doubanUrl && <a href={item.doubanUrl} target="_blank" rel="noreferrer" title="豆瓣条目" className="inline-flex items-center gap-1 text-douban">
-              豆{item.doubanRating?.toFixed(1) || <ExternalLink size={11} />}</a>}
+            {item.doubanUrl && <a href={item.doubanUrl} target="_blank" rel="noreferrer" title={item.doubanVotes ? `豆瓣 · ${item.doubanVotes.toLocaleString("zh-CN")} 人评价` : "豆瓣条目"}
+              className="inline-flex items-center gap-1 text-douban">
+              豆瓣 {item.doubanRating?.toFixed(1) || (doubanState(item) === "unrated" ? "暂无评分" : "待获取")}
+              {!!item.doubanVotes && <span className="text-douban/80">· {formatDoubanVotes(item.doubanVotes)}</span>}
+              <ExternalLink size={11} /></a>}
             {item.rating && <span>我的 {item.rating}</span>}
           </div>
           {item.tagIds.length > 0 && <div className="hidden h-5 items-center gap-2 overflow-hidden text-[11px] text-muted-foreground sm:flex">

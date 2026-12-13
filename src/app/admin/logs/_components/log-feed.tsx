@@ -16,6 +16,7 @@ const actionConfig: Record<string, { label: string; icon: typeof Plus }> = {
   tmdb_relinked: { label: "修复 TMDB 关联", icon: RefreshCw },
   tmdb_missing: { label: "TMDB 条目失效", icon: EyeOff },
   douban_match: { label: "豆瓣匹配", icon: CheckCircle2 },
+  douban_ratings: { label: "豆瓣评分与人数", icon: RefreshCw },
   media_added: { label: "新增影视", icon: Plus },
   media_deleted: { label: "删除影视", icon: Trash2 },
   media_edited: { label: "编辑影视", icon: Pencil },

@@ -1,4 +1,5 @@
 import { matchDouban, parseDoubanSearch, parseDoubanSuggestions, type DoubanTarget } from "./douban-match";
+import { parseDoubanStats } from "./douban-rating";
 
 export interface DoubanFetchResult {
   doubanId: string;
@@ -64,7 +65,7 @@ function applyProxyUrl(targetUrl: string, proxyUrl?: string | null): string {
   return `${proxy.replace(/\/+$/, "")}/${targetUrl}`;
 }
 
-class DoubanUnavailable extends Error {
+export class DoubanUnavailable extends Error {
   constructor() { super("豆瓣暂不可用，请稍后再试"); }
 }
 
@@ -96,15 +97,9 @@ async function fetchFromRexxar(
       if (!res.ok) continue;
       const data = await res.json();
       if (data?.banned) throw new DoubanUnavailable();
-      const rawVal = data?.rating?.value;
-      const rawCount = data?.rating?.count;
-      const rating =
-        typeof rawVal === "number" && rawVal > 0
-          ? Math.round(rawVal * 10) / 10
-          : null;
-      const votes =
-        typeof rawCount === "number" && rawCount > 0 ? Math.round(rawCount) : null;
-      if (rating !== null || votes !== null || data?.title) {
+      if (data?.id != null && String(data.id) !== doubanId) continue;
+      const { rating, votes } = parseDoubanStats(data?.rating?.value, data?.rating?.count);
+      if (rating !== null || votes !== null || (data?.title && data?.id != null)) {
         return { rating, votes, title: data?.title };
       }
     } catch (error) {
@@ -144,10 +139,7 @@ async function fetchFromHtml(
       try {
         const jsonLd = JSON.parse(ldMatch[1].trim());
         const agg = jsonLd?.aggregateRating;
-        const val = agg?.ratingValue ? parseFloat(String(agg.ratingValue)) : NaN;
-        const cnt = agg?.ratingCount ? parseInt(String(agg.ratingCount), 10) : NaN;
-        const rating = !Number.isNaN(val) && val > 0 ? Math.round(val * 10) / 10 : null;
-        const votes = !Number.isNaN(cnt) && cnt > 0 ? cnt : null;
+        const { rating, votes } = parseDoubanStats(agg?.ratingValue, agg?.ratingCount);
         if (rating !== null || votes !== null) {
           return { rating, votes, title: jsonLd?.name };
         }
@@ -159,8 +151,7 @@ async function fetchFromHtml(
     // Fallback regex on rating DOM
     const ratingMatch = html.match(/class="ll rating_num"[^>]*>([\d.]+)<\/strong>/i);
     const votesMatch = html.match(/property="v:votes"[^>]*>(\d+)<\/span>/i);
-    const rating = ratingMatch ? Math.round(parseFloat(ratingMatch[1]) * 10) / 10 : null;
-    const votes = votesMatch ? parseInt(votesMatch[1], 10) : null;
+    const { rating, votes } = parseDoubanStats(ratingMatch?.[1], votesMatch?.[1]);
     if (rating !== null || votes !== null) {
       return { rating, votes };
     }
@@ -197,7 +188,7 @@ export async function fetchDoubanRating(
   }
 
   const htmlResult = await fetchFromHtml(doubanId, options?.proxyUrl);
-  if (htmlResult && htmlResult.rating !== null) {
+  if (htmlResult) {
     return {
       doubanId,
       doubanUrl,

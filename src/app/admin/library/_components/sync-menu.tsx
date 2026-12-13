@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ChevronDown, DatabaseZap, Loader2, RefreshCw, Square, WandSparkles } from "lucide-react";
+import { ChevronDown, DatabaseZap, Loader2, RefreshCw, Square, Star, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { doubanState } from "@/lib/douban-rating";
 import type { LibraryRow } from "@/lib/catalog";
 
-type Mode = "douban" | "metadata";
+type Mode = "douban" | "metadata" | "ratings" | "incomplete";
 type Job = { mode: Mode; done: number; total: number };
 
 export function SyncMenu({ rows, selected, onComplete }: {
@@ -19,34 +20,40 @@ export function SyncMenu({ rows, selected, onComplete }: {
   const [job, setJob] = useState<Job | null>(null);
   const stop = useRef(false);
   const missing = rows.filter(row => !row.doubanUrl);
+  const linked = rows.filter(row => row.doubanUrl);
+  const incomplete = linked.filter(row => ["pending", "partial"].includes(doubanState(row)));
   useEffect(() => () => { stop.current = true; }, []);
 
   async function run(mode: Mode) {
-    const ids = (mode === "douban" ? missing : rows).map(row => row.id);
+    const ratings = mode === "ratings" || mode === "incomplete";
+    const ids = (mode === "douban" ? missing : mode === "incomplete" ? incomplete : ratings ? linked : rows).map(row => row.id);
     if (!ids.length || job) return;
     setOpen(false);
     stop.current = false;
-    const size = mode === "douban" ? 4 : 12;
-    let done = 0, success = 0, failed = 0;
+    const size = ratings ? 3 : mode === "douban" ? 4 : 12;
+    let done = 0, success = 0, failed = 0, unrated = 0;
     setJob({ mode, done, total: ids.length });
     try {
       while (done < ids.length && !stop.current) {
         const batch = ids.slice(done, done + size);
-        const res = await fetch(`/api/admin/${mode}`, {
+        if (done && mode !== "metadata") await new Promise(resolve => setTimeout(resolve, 3500));
+        if (stop.current) break;
+        const res = await fetch(`/api/admin/${ratings ? "douban" : mode}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "sync", ids: batch }),
+          body: JSON.stringify({ mode: ratings ? "ratings" : "sync", onlyMissing: mode === "incomplete", ids: batch }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "更新失败");
         done += data.paused && mode === "douban" ? data.checked : batch.length - (data.pending || 0);
         success += data.success;
         failed += data.failed;
+        unrated += data.noScore || 0;
         setJob({ mode, done, total: ids.length });
-        if (data.paused) throw new Error(mode === "douban" ? "豆瓣暂不可用，已暂停匹配" : "TMDB 暂不可用，已暂停更新");
+        if (data.paused) throw new Error(mode !== "metadata" ? "豆瓣暂不可用，已暂停同步" : "TMDB 暂不可用，已暂停更新");
         if (data.pending) throw new Error("部分条目尚未处理，请稍后重试");
       }
-      const message = mode === "douban"
+      const message = ratings ? `获取评分 ${success} 部，暂未开分 ${unrated} 部` : mode === "douban"
         ? `补齐 ${success} 部，待核对 ${done - success - failed} 部`
         : `已更新 ${success} 部`;
       if (failed) toast.warning(`${message}，失败 ${failed} 部，请查看系统日志`);
@@ -79,6 +86,20 @@ export function SyncMenu({ rows, selected, onComplete }: {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="admin-theme w-72 space-y-1 bg-card p-2">
+        {incomplete.length > 0 && <button className="flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-secondary"
+          onClick={() => run("incomplete")}>
+          <Star className="mt-1 size-4 text-douban" />
+          <span className="space-y-1 text-sm">补齐评分和人数 · {incomplete.length} 部
+            <span className="block text-xs text-muted-foreground">跳过已获取和暂未开分的条目</span>
+          </span>
+        </button>}
+        <button className="flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-secondary disabled:opacity-50"
+          onClick={() => run("ratings")} disabled={!linked.length}>
+          <RefreshCw className="mt-1 size-4 text-douban" />
+          <span className="space-y-1 text-sm">更新豆瓣评分 · {linked.length} 部
+            <span className="block text-xs text-muted-foreground">同步{selected ? "所选" : "所有已关联"}条目的评分和人数</span>
+          </span>
+        </button>
         <button className="flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-secondary disabled:opacity-50"
           onClick={() => run("douban")} disabled={!missing.length}>
           <WandSparkles className="mt-1 size-4 text-douban" />

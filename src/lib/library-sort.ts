@@ -1,3 +1,4 @@
+import { doubanState } from "@/lib/douban-rating";
 import type { LibraryIndex, LibraryRow } from "@/lib/catalog";
 import { computeTvWatchedInfo } from "@/lib/progress";
 
@@ -43,7 +44,7 @@ export function filterLibrary({ rows, tags }: LibraryIndex, params: URLSearchPar
   const genre = params.get("genre");
   const tag = params.get("tag");
   const tagId = tags.find(t => t.name === tag)?.id;
-  const missing = params.get("douban") === "missing";
+  const douban = params.get("douban");
 
   return rows
     .filter(row => (!type || row.mediaType === type)
@@ -51,7 +52,7 @@ export function filterLibrary({ rows, tags }: LibraryIndex, params: URLSearchPar
       && (!search || row.title.toLowerCase().includes(search) || row.originalTitle?.toLowerCase().includes(search))
       && (!genre || row.genres?.includes(genre))
       && (!tag || (tagId !== undefined && row.tagIds.includes(tagId)))
-      && (!missing || !row.doubanUrl))
+      && (!douban || (douban === "incomplete" ? ["pending", "partial"].includes(doubanState(row)) : doubanState(row) === douban)))
     .map(row => ({ row, value: sortValue(row, key) }))
     .sort(({ row: a, value: av }, { row: b, value: bv }) => {
       // Pinned items stay together, unrated/undated items always come last.
