@@ -167,6 +167,19 @@ export async function updateReview(input: z.infer<typeof reviewInput>) {
       .filter((c) => c.type === "tv")
       .map((c) => ({ ...c, type: "tv" as const }))
       .slice(0, 16);
+    // Some titles only return their first season in the general suggestions.
+    // Try one season-specific query, retaining all conflicting candidates.
+    const missing = seasonRows({ ...row, review: JSON.stringify(review) })
+      .find(s => s.season > 1 && valid.has(s.season) && !s.bound && !s.skipped && !s.automatic && !s.candidates.length);
+    if (missing) {
+      const number = missing.season;
+      const cn = number < 11 ? "〇一二三四五六七八九十"[number] : String(number);
+      await new Promise(resolve=>setTimeout(resolve,2200));
+      const more = await lookupSubjects(row.title + " 第" + cn + "季", proxyUrl);
+      for (const c of more) {
+        if (c.type === "tv" && !review.candidates.some(old => old.id === c.id)) review.candidates.push({ ...c, type:"tv" });
+      }
+    }
     review.checked = new Date().toISOString();
     const preview = seasonRows({ ...row, review: JSON.stringify(review) });
     for (const { season, automatic, skipped, bound } of preview) {

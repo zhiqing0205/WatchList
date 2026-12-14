@@ -147,7 +147,7 @@ export function assessSeason(target: SeasonTarget, candidate: DoubanCandidate) {
   const sub = clean(target.name ?? "").replace(/^第[一二三四五六七八九十百\d]+季/u, "");
   const number = candidateSeason(candidate);
   const same = names.includes(name.replace(suffix, ""));
-  const named = sub.length >= 2 && names.some(base => name === base + sub || name === base + "之" + sub || (sub.startsWith(base) && name === sub && name !== base));
+  const named = sub.length >= 2 && names.some(base => name === base + sub || name === base + "之" + sub || name === base + season + sub || (sub.startsWith(base) && name === sub && name !== base));
   const numeric = names.some(base => !/\d$/.test(base) && name === base + season);
   const issues: string[] = [];
   if (candidate.type !== "tv" || !(same || named || numeric)) issues.push("剧名待核");

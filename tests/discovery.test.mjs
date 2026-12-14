@@ -74,3 +74,10 @@ test("provider titles never mark a series finished and exclude other years and s
   assert.deepEqual(hints, { latest: 8, full: true, count: 2 });
   assert.equal(releaseHints(["星海 更新至第09集"], "星海", null, 1, false, 10, "").latest, 9);
 });
+
+test("numbered subtitle requires both the right installment and subtitle", () => {
+  const target={title:"最佳利益",season:2,name:"决战利益",year:"2023",episodes:10};
+  const candidate={id:"1234567",type:"tv",year:"2023",episodes:10,title:"最佳利益2：决战利益"};
+  assert.equal(assessSeason(target,candidate).exact,true);
+  assert.equal(assessSeason(target,{...candidate,title:"最佳利益3：最终利益"}).exact,false);
+});
