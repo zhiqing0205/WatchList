@@ -1,3 +1,4 @@
+import { displayBackdrop } from "./artwork";
 import { scopeLabel } from "./douban-seasons";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
@@ -159,7 +160,7 @@ function card(row: PublicRow, show: boolean) {
   return {
     id: row.id, title: row.title, mediaType: row.mediaType, status: row.status,
     releaseDate: row.releaseDate, sortOrder: row.sortOrder, originCountry: row.originCountry,
-    genres: row.genres, overview: row.overview, posterPath: row.posterPath, backdropPath: row.backdropPath,
+    genres: row.genres, overview: row.overview, posterPath: row.posterPath, backdropPath: displayBackdrop(row.backdropPath),
     voteAverage: row.voteAverage, doubanRating: show ? row.doubanRating : null, doubanUrl: show ? row.doubanUrl : null,
     doubanScope: show ? scopeLabel(tvProgress?.totalSeasons, row.doubanSeasons) : "",
     doubanVotes: show ? row.doubanVotes : null, playUrl: row.playUrl,
@@ -219,7 +220,7 @@ async function homeCatalog(sorts: Record<string, CatalogSort>) {
   };
 }
 
-const cachedHome = unstable_cache(() => homeCatalog({}), ["home-shelves-v3"], {
+const cachedHome = unstable_cache(() => homeCatalog({}), ["home-shelves-v4"], {
   revalidate: 300,
   tags: [CATALOG_TAG],
 });

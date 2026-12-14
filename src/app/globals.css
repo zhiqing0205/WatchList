@@ -195,34 +195,28 @@
   button:not(:disabled), [role="button"]:not([aria-disabled=true]), select { cursor: pointer; }
   :focus-visible { outline-color: var(--ring); outline-offset: 3px; }
 }
-/* Keep the light continuous beneath both the feature artwork and the shelves. */
+/* A single warm neutral ground keeps artwork in focus across shelves. */
 .cinema-shell {
-  --background: #101928;
-  --primary: #ffcf82;
-  --tint: #405e80;
-  background: #101928;
+  --background: #1c1b19;
+  --foreground: #f1eee6;
+  --primary: #ddbd8d;
+  --ring: #ddbd8d;
+  --douban: #a9c6aa;
+  --amber-accent: #ddbd8d;
+  --coral-accent: #d69883;
+  --surface: #252420;
+  --raised: #302e29;
+  --muted: #302e29;
+  --accent: #37352e;
+  --muted-foreground: #b8b1a5;
+  --card: #252420;
+  --border: #403d36;
+  background: var(--background);
+  color: var(--foreground);
 }
-.cinema-haze {
-  position: fixed;
-  z-index: -2;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 65% 85% at 5% 13%, rgb(36 83 100 / 55%), transparent 90%),
-    radial-gradient(ellipse 68% 87% at 94% 55%, rgb(81 54 91 / 44%), transparent 95%),
-    linear-gradient(155deg, #13253a, #131c2d 52%, #131b2a);
-}
-.cinema-haze::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-color: var(--tint);
-  mask-image: radial-gradient(ellipse 72% 68% at 62% 72%, black, transparent 95%);
-  opacity: .4;
-  transition: background-color 1s;
-}
+.cinema-shell :is(h1,h2,h3) { color: #f6f2ea; }
 .cinema-art {
-  box-shadow: 0 6px 18px rgb(4 10 22 / 20%);
+  box-shadow: 0 5px 12px rgb(14 12 8 / 24%);
 }
 .cinema-art::after {
   content: "";
@@ -233,17 +227,9 @@
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
 }
 .cinema-shelf { position: relative; }
-.cinema-shelf::before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  inset: -25% -13%;
-  mask-image: linear-gradient(transparent, black 32%, black 64%, transparent);
-  z-index: -1;
-  background: radial-gradient(ellipse 50% 100% at 80% 80%, rgb(134 82 51 / 16%), transparent 94%);
-}
-.cinema-shelf:nth-child(even)::before {
-  background: radial-gradient(ellipse 58% 100% at 6% 48%, rgb(27 80 103 / 36%), transparent 94%);
+.cinema-shelf + .cinema-shelf {
+  border-top: 1px solid rgb(235 222 196 / 12%);
+  padding-top: clamp(1.35rem, 2.1vw, 2rem);
 }
 .shelf-arrow {
   display: grid;
@@ -255,7 +241,7 @@
   aspect-ratio: 1;
   color: white;
   border: 1px solid rgb(255 255 255 / 24%);
-  background: rgb(18 28 44 / 89%);
+  background: rgb(39 37 33 / 93%);
   border-radius: 50%;
   box-shadow: 0 5px 18px rgb(0 0 0 / 22%);
   backdrop-filter: blur(10px);
@@ -270,7 +256,7 @@
   background: var(--primary);
 }
 @media (max-width: 767px) {
-  .shelf-arrow { width: 32px; background: rgb(11 19 35 / 82%); }
+  .shelf-arrow { width: 32px; background: rgb(33 31 28 / 89%); }
   .shelf-arrow:disabled { visibility: hidden; }
   .shelf-back { left: -14px; }
   .shelf-next { right: -14px; }
@@ -288,18 +274,18 @@
 .cinema-scroll > * { scroll-snap-align: start; }
 .cinema-hero { min-height: clamp(560px, 68svh, 820px); }
 .cinema-detail-light {
-  background: linear-gradient(90deg, rgba(9,18,32,.91), rgba(9,18,32,.67) 42%, rgba(8,9,12,.05) 85%),
-    linear-gradient(180deg, rgba(8,9,12,.4), transparent 22%, rgba(8,9,12,.46) 58%, #0b0c0f 98%);
+  background: linear-gradient(90deg, rgba(25,24,22,.91), rgba(25,24,22,.67) 42%, rgba(22,21,19,.05) 85%),
+    linear-gradient(180deg, rgba(22,21,19,.4), transparent 22%, rgba(22,21,19,.46) 58%, var(--background) 98%);
 }
 @media (max-width: 767px) {
   .cinema-detail-light {
-    background: linear-gradient(180deg, rgba(8,9,12,.6), rgba(8,9,12,.05) 130px, rgba(8,9,12,.65) 265px, #0b0c0f 390px);
+    background: linear-gradient(180deg, rgba(22,21,19,.6), rgba(22,21,19,.05) 130px, rgba(22,21,19,.65) 265px, var(--background) 390px);
   }
 }
 .cinema-light {
   background:
-    linear-gradient(90deg, rgba(9,18,32,.91), rgba(12,21,37,.63) 25%, rgba(8,9,12,.03) 66%),
-    linear-gradient(180deg, rgba(8,9,12,.55), transparent 23%, transparent 55%, rgba(12,20,36,.58) 79%, #121e34 100%);
+    linear-gradient(90deg, rgba(25,24,22,.91), rgba(27,26,24,.63) 25%, rgba(22,21,19,.03) 66%),
+    linear-gradient(180deg, rgba(22,21,19,.55), transparent 23%, transparent 55%, rgba(28,27,25,.58) 79%, var(--background) 100%);
 }
 .cinema-picture { object-position: 50% 37%; }
 @media (min-width: 900px) {
@@ -309,8 +295,8 @@
   .cinema-hero { min-height: clamp(540px, 70svh, 680px); }
   .cinema-picture { height: 78% !important; object-position: 55% 35%; mask-image: linear-gradient(black 54%, transparent 100%); }
   .cinema-light {
-    background: linear-gradient(180deg, rgba(8,9,12,.65), rgba(8,9,12,.04) 20%, rgba(8,9,12,.15) 35%, #0b0c0f 79%),
-      linear-gradient(90deg, rgba(8,9,12,.28), transparent);
+    background: linear-gradient(180deg, rgba(22,21,19,.65), rgba(22,21,19,.04) 20%, rgba(22,21,19,.15) 35%, var(--background) 79%),
+      linear-gradient(90deg, rgba(22,21,19,.28), transparent);
   }
 }
 @keyframes cinema-reveal { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -324,7 +310,7 @@
 
 .cinema-hero > [aria-hidden="true"], .cinema-hero > .cinema-light,
 .cinema-detail-light {
-  mask-image: linear-gradient(black 70%, transparent 100%);
+  mask-image: linear-gradient(black 78%, transparent 100%);
 }
 .cinema-shell section:has(> .cinema-detail-light) > .absolute:not(.cinema-detail-light) {
   mask-image: linear-gradient(black 56%, transparent 96%);
@@ -332,3 +318,16 @@
 @media (max-width: 767px) {
   .cinema-hero > .cinema-light { mask-image: linear-gradient(black 50%, transparent 96%); }
 }
+
+.review-strip {
+  mask-image: linear-gradient(to right, transparent, black 3%, black 97%, transparent);
+}
+.review-track { animation: review-flow linear infinite; }
+.review-track:focus-within, .review-track:has(a:hover) { animation-play-state: paused; }
+.review-note:not(.review-track *) {
+  justify-content: space-between;
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+.review-note:not(.review-track *) > span:first-child { width: 100%; overflow-wrap: anywhere; }
+@keyframes review-flow { to { transform: translateX(-50%); } }

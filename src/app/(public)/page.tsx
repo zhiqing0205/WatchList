@@ -70,7 +70,7 @@ export default async function HomePage({ searchParams }: Props) {
   return (
     <>
       {heroItems.length > 0 && <HeroStageCarousel items={heroItems} showDoubanRating={showDoubanRating} />}
-      <div className={`cinema-wrap space-y-10 md:space-y-12 ${heroItems.length ? "pt-5 md:pt-4" : "pt-32"}`}>
+      <div className={`cinema-wrap space-y-6 md:space-y-7 ${heroItems.length ? "pt-5 md:pt-4" : "pt-32"}`}>
         {shelves.length === 0 && <p className="py-28 text-center text-white/65">暂无影视内容</p>}
         {shelves.map((group, i) => (
           <StatusSection key={group.status} {...group} showDoubanRating={showDoubanRating}

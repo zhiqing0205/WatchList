@@ -55,7 +55,7 @@ export function RatingTrendChart({
           ? "douban"
           : "tmdb";
   const activeData = activeSource === "douban" ? doubanPoints : tmdbPoints;
-  const strokeColor = activeSource === "douban" ? "#4ADE80" : "#F2C14E";
+  const strokeColor = activeSource === "douban" ? "var(--douban)" : "var(--amber-accent)";
 
   useEffect(() => {
     const el = containerRef.current;
@@ -72,13 +72,13 @@ export function RatingTrendChart({
   if (activeData.length === 0) {
     return (
       <div className={className}>
-        <div className="flex items-center gap-3 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/70 px-3.5 py-2.5">
-          <Star className="h-4 w-4 shrink-0 fill-[#F2C14E] text-[#F2C14E]" />
+        <div className="flex items-center gap-3 rounded-[10px] border border-border bg-raised/70 px-3.5 py-2.5">
+          <Star className="h-4 w-4 shrink-0 fill-amber-accent text-amber-accent" />
           <div className="text-xs">
-            <span className="font-mono text-sm font-semibold text-[#F2C14E] num">
+            <span className="font-mono text-sm font-semibold text-amber-accent num">
               {currentRating != null ? currentRating.toFixed(2) : "-"}
             </span>
-            <span className="ml-2 text-[#9AA5B6]">
+            <span className="ml-2 text-muted-foreground">
               暂无历史曲线，仅当评分变化 ≥ 0.05 时记录
             </span>
           </div>
@@ -102,8 +102,8 @@ export function RatingTrendChart({
                 }}
                 className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] ${
                   activeSource === src
-                    ? "bg-[#F2C14E] font-semibold text-[#0B0D12]"
-                    : "border border-[#2B3444] bg-[#1B2230] text-[#9AA5B6]"
+                    ? "bg-amber-accent font-semibold text-primary-foreground"
+                    : "border border-border bg-raised text-muted-foreground"
                 }`}
               >
                 {src === "douban" ? "豆瓣" : "TMDB"}
@@ -111,7 +111,7 @@ export function RatingTrendChart({
             ))}
           </div>
         )}
-        <div className="flex items-center gap-3 rounded-[10px] border border-[#2B3444] bg-[#1B2230]/70 px-3.5 py-2.5">
+        <div className="flex items-center gap-3 rounded-[10px] border border-border bg-raised/70 px-3.5 py-2.5">
           <Star
             className="h-4 w-4 shrink-0"
             style={{ fill: strokeColor, color: strokeColor }}
@@ -123,7 +123,7 @@ export function RatingTrendChart({
             >
               {formatScore(activeData[0].voteAverage, activeSource)}
             </span>
-            <span className="ml-2 text-[#9AA5B6]">
+            <span className="ml-2 text-muted-foreground">
               首次采集于 {formatDate(activeData[0].recordedAt)}，变化 ≥ 0.05 时追加记录
             </span>
           </div>
@@ -192,20 +192,20 @@ export function RatingTrendChart({
       {/* Source toggle + Summary pills */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] num">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-full border border-[#2B3444] bg-[#1B2230] px-2 py-0.5 text-[#9AA5B6]">
-            均值 <span className="text-[#F5F2E9]">{formatScore(avg, activeSource)}</span>
+          <span className="rounded-full border border-border bg-raised px-2 py-0.5 text-muted-foreground">
+            均值 <span className="text-foreground">{formatScore(avg, activeSource)}</span>
           </span>
-          <span className="rounded-full border border-[#4ADE80]/30 bg-[#4ADE80]/10 px-2 py-0.5 text-[#4ADE80]">
+          <span className="rounded-full border border-douban/30 bg-douban/10 px-2 py-0.5 text-douban">
             最高 {formatScore(maxScore, activeSource)}
           </span>
           {minScore !== maxScore && (
-            <span className="rounded-full border border-[#F27D62]/30 bg-[#F27D62]/10 px-2 py-0.5 text-[#F27D62]">
+            <span className="rounded-full border border-coral-accent/30 bg-coral-accent/10 px-2 py-0.5 text-coral-accent">
               最低 {formatScore(minScore, activeSource)}
             </span>
           )}
         </div>
         {hasBoth && (
-          <div className="inline-flex rounded-full border border-[#2B3444] bg-[#1B2230] p-0.5">
+          <div className="inline-flex rounded-full border border-border bg-raised p-0.5">
             {(["tmdb", "douban"] as const).map((src) => (
               <button
                 key={src}
@@ -216,8 +216,8 @@ export function RatingTrendChart({
                 }}
                 className={`rounded-full px-2 py-0.5 text-[10px] transition-colors ${
                   activeSource === src
-                    ? "bg-[#F2C14E] font-semibold text-[#0B0D12]"
-                    : "text-[#9AA5B6] hover:text-[#F5F2E9]"
+                    ? "bg-amber-accent font-semibold text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {src === "douban" ? "豆瓣" : "TMDB"}
@@ -251,7 +251,7 @@ export function RatingTrendChart({
                   y1={y}
                   x2={padLeft + innerW}
                   y2={y}
-                  stroke="#2B3444"
+                  stroke="var(--border)"
                   strokeDasharray="2 4"
                   strokeWidth={1}
                 />
@@ -260,7 +260,7 @@ export function RatingTrendChart({
                   y={y + 3}
                   textAnchor="end"
                   fontSize={10}
-                  fill="#9AA5B6"
+                  fill="var(--muted-foreground)"
                   className="font-mono"
                 >
                   {tick.toFixed(2)}
@@ -274,7 +274,7 @@ export function RatingTrendChart({
             y1={avgY}
             x2={padLeft + innerW}
             y2={avgY}
-            stroke="#9AA5B6"
+            stroke="var(--muted-foreground)"
             strokeOpacity={0.45}
             strokeDasharray="4 3"
             strokeWidth={1}
@@ -287,7 +287,6 @@ export function RatingTrendChart({
             stroke={strokeColor}
             strokeWidth={2}
             strokeLinecap="round"
-            style={{ filter: `drop-shadow(0 0 6px ${strokeColor}55)` }}
           />
 
           {points.map((p, idx) => {
@@ -304,7 +303,7 @@ export function RatingTrendChart({
                 />
               );
             }
-            const color = isMax ? "#4ADE80" : "#F27D62";
+            const color = isMax ? "var(--douban)" : "var(--coral-accent)";
             return (
               <g key={idx}>
                 <circle cx={p.x} cy={p.y} r={7} fill={color} fillOpacity={0.18} />
@@ -313,7 +312,7 @@ export function RatingTrendChart({
                   cy={p.y}
                   r={3.5}
                   fill={color}
-                  stroke="#141821"
+                  stroke="var(--surface)"
                   strokeWidth={1.5}
                 />
               </g>
@@ -325,7 +324,7 @@ export function RatingTrendChart({
             y={height - 4}
             textAnchor="start"
             fontSize={10}
-            fill="#9AA5B6"
+            fill="var(--muted-foreground)"
             className="font-mono"
           >
             {chartData[0].date}
@@ -335,7 +334,7 @@ export function RatingTrendChart({
             y={height - 4}
             textAnchor="end"
             fontSize={10}
-            fill="#9AA5B6"
+            fill="var(--muted-foreground)"
             className="font-mono"
           >
             {chartData[chartData.length - 1].date}
@@ -348,7 +347,7 @@ export function RatingTrendChart({
                 y1={padTop}
                 x2={activePoint.x}
                 y2={padTop + innerH}
-                stroke="#9AA5B6"
+                stroke="var(--muted-foreground)"
                 strokeOpacity={0.5}
                 strokeWidth={1}
               />
@@ -357,7 +356,7 @@ export function RatingTrendChart({
                 cy={activePoint.y}
                 r={5}
                 fill={strokeColor}
-                stroke="#0B0D12"
+                stroke="var(--primary-foreground)"
                 strokeWidth={2}
               />
             </g>
@@ -366,13 +365,13 @@ export function RatingTrendChart({
 
         {activePoint && (
           <div
-            className="pointer-events-none absolute top-1 z-10 rounded-[10px] border border-[#2B3444] bg-[#1B2230] px-2.5 py-1.5 font-mono text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            className="pointer-events-none absolute top-1 z-10 rounded-[10px] border border-border bg-raised px-2.5 py-1.5 font-mono text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             style={{
               left: activePoint.x > width * 0.65 ? undefined : activePoint.x + 10,
               right: activePoint.x > width * 0.65 ? width - activePoint.x + 10 : undefined,
             }}
           >
-            <div className="text-[#9AA5B6]">{activePoint.date}</div>
+            <div className="text-muted-foreground">{activePoint.date}</div>
             <div className="font-semibold num" style={{ color: strokeColor }}>
               {activeSource === "douban" ? "豆瓣" : "TMDB"}{" "}
               {activeSource === "douban"

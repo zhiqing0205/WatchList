@@ -134,6 +134,21 @@ export async function relatedTitles(type: "movie" | "tv", id: number) {
   return tmdbFetch<TmdbSearchResponse>(`/${type}/${id}/recommendations`, { page: "1" });
 }
 
+export async function filmExtras(type: "movie" | "tv", id: number) {
+  return tmdbFetch<TmdbMediaDetails & {
+    images?: { backdrops?: { file_path: string; width: number }[] };
+    reviews?: { results?: unknown[] };
+    created_by?: { name: string }[];
+    credits?: { crew?: { job: string; name: string }[] };
+  }>(`/${type}/${id}`, {
+    append_to_response: "credits,images,reviews", include_image_language: "null,zh,en",
+  });
+}
+
+export async function englishReviews(type: "movie" | "tv", id: number) {
+  return tmdbFetch<{ results?: unknown[] }>(`/${type}/${id}/reviews`, { language: "en-US" });
+}
+
 export async function getMediaDetails(
   type: "movie" | "tv",
   id: number,

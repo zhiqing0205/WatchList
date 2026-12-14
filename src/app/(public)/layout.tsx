@@ -5,7 +5,6 @@ import { PublicHeader } from "@/components/public-header";
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="cinema-shell relative isolate flex min-h-screen flex-col overflow-x-clip text-foreground">
-      <div aria-hidden="true" className="cinema-haze" />
       <Suspense fallback={<div className="h-16" />}>
         <PublicHeader />
       </Suspense>

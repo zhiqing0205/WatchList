@@ -43,7 +43,7 @@ export function MediaCard({ item, wide, showStatus, showDoubanRating }: {
         )}
         {(hasDb || !!item.voteAverage) && (
           <div className={`absolute flex flex-wrap items-center justify-end gap-2 text-xs font-semibold text-primary tabular-nums drop-shadow-md ${wide ? "right-4 bottom-4 flex-col items-end" : "right-3 bottom-2.5"}`}>
-            {hasDb && <span className="text-[#78efa6]" title={["豆瓣", item.doubanScope, item.doubanVotes && item.doubanVotes.toLocaleString("zh-CN") + " 人评价"].filter(Boolean).join(" · ")}>豆{item.doubanScope === "第 1 季" ? " S1" : item.doubanScope} {item.doubanRating!.toFixed(1)}</span>}
+            {hasDb && <span className="text-douban" title={["豆瓣", item.doubanScope, item.doubanVotes && item.doubanVotes.toLocaleString("zh-CN") + " 人评价"].filter(Boolean).join(" · ")}>豆{item.doubanScope === "第 1 季" ? " S1" : item.doubanScope} {item.doubanRating!.toFixed(1)}</span>}
             {!!item.voteAverage && <span className="inline-flex items-center gap-1" title="TMDB 评分"><Star className="size-3 fill-current" />{item.voteAverage.toFixed(1)}</span>}
           </div>
         )}

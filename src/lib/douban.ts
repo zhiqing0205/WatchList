@@ -1,4 +1,5 @@
 import { matchDouban, parseDoubanSearch, parseDoubanSuggestions, type DoubanTarget } from "./douban-match";
+import { doubanComments } from "./reviews";
 import { parseDoubanStats } from "./douban-rating";
 
 export interface DoubanFetchResult {
@@ -237,4 +238,15 @@ export async function searchDouban(target: DoubanTarget, proxyUrl?: string | nul
   // When the seasons cannot be compared the editor can still pick the right
   // record from the cast and country. The background task leaves it alone.
   return { candidates, match: target.mediaType === "tv" && (!target.firstSeasonEpisodes || !match?.episodes) ? null : match };
+}
+
+export async function loadPopularComments(subject: string, type: "tv" | "movie", proxy?: string | null) {
+  if (!/^\d{5,12}$/.test(subject)) return [];
+  const url = `https://m.douban.com/rexxar/api/v2/${type}/${subject}/interests?count=20&order_by=hot&start=0&for_mobile=1`;
+  const response = await fetch(applyProxyUrl(url, proxy), {
+    headers: { Referer: "https://m.douban.com/", Accept: "application/json" },
+    signal: AbortSignal.timeout(4500), cache: "no-store", redirect: "error",
+  });
+  if (!response.ok) return [];
+  return doubanComments(await response.json(), subject);
 }

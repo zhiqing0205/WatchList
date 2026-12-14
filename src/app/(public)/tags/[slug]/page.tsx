@@ -23,24 +23,24 @@ export default async function TagPage({ params, searchParams }: Props) {
 
   return (
     <div className="cinema-wrap py-8">
-      <div className="mb-8 flex flex-wrap items-center gap-3 rounded-[14px] border border-[#2B3444] bg-[#141821] p-4 sm:p-5">
+      <div className="mb-8 flex flex-wrap items-center gap-3 rounded-[14px] border border-border bg-surface p-4 sm:p-5">
         <Link
           href="/"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#2B3444] bg-[#1B2230] text-[#9AA5B6] transition-colors hover:border-[#F2C14E]/60 hover:text-[#F5F2E9]"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-raised text-muted-foreground transition-colors hover:border-amber-accent/60 hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
         </Link>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[#F5F2E9] sm:text-3xl">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
           标签归档
         </h1>
         <Badge
           variant="outline"
-          className="rounded-full border-[#2B3444] bg-[#1B2230] px-3 py-0.5 text-sm font-medium"
+          className="rounded-full border-border bg-raised px-3 py-0.5 text-sm font-medium"
           style={{ borderColor: tag.color || undefined, color: tag.color || undefined }}
         >
           {tag.name}
         </Badge>
-        <span className="ml-auto rounded-full border border-[#2B3444] bg-[#1B2230] px-3 py-1 font-mono text-xs text-[#F2C14E] num">
+        <span className="ml-auto rounded-full border border-border bg-raised px-3 py-1 font-mono text-xs text-amber-accent num">
           {total} 部
         </span>
       </div>

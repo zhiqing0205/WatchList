@@ -27,28 +27,6 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
   const size = items.length;
   const active = size ? index % size : 0;
   const slide = items[active];
-  const [tone, setTone] = useState<Record<number, string>>({});
-
-  function rememberTone(image: HTMLImageElement, id: number) {
-    if (tone[id]) return;
-    try {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 1;
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      context.drawImage(image, 0, 0, 1, 1);
-      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-      setTone(previous => ({ ...previous, [id]: `rgb(${r}, ${g}, ${b})` }));
-    } catch { /* Cross-origin images keep the default ambient color. */ }
-  }
-
-  const currentTone = slide && tone[slide.id];
-  useEffect(() => {
-    const shell = hero.current?.closest<HTMLElement>(".cinema-shell");
-    if (!shell || !currentTone) return;
-    shell.style.setProperty("--tint", currentTone);
-    return () => { shell.style.removeProperty("--tint"); };
-  }, [currentTone]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -114,7 +92,7 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
           return (
             <div key={item.id} className={`absolute inset-0 transition-opacity duration-700 ${visible ? "opacity-100" : "opacity-0"}`}>
               <Image alt="" src={getImageUrl(item.backdropPath || item.posterPath, "original")} quality={90}
-                onLoad={event => { setReady(true); rememberTone(event.currentTarget, item.id); }}
+                onLoad={() => setReady(true)}
                 onError={() => setReady(true)}
                 fill sizes="(max-width: 767px) 850px, 100vw" fetchPriority={visible ? "high" : "low"} loading={visible ? "eager" : "lazy"}
                 className={`cinema-picture object-cover ${visible ? "cinema-drift" : ""}`}
@@ -138,13 +116,13 @@ export function HeroStageCarousel({ items, showDoubanRating }: {
             {!!slide.voteAverage && <span className="inline-flex items-center gap-1 font-semibold text-primary" title="TMDB 评分">
               <Star className="size-4 fill-current" />{slide.voteAverage.toFixed(1)} <span className="text-[10px] tracking-wide">TMDB</span>
             </span>}
-            {showDoubanRating && !!slide.doubanRating && <span className="font-semibold text-[#72e69b]">豆瓣 {slide.doubanScope} {slide.doubanRating.toFixed(1)}{!!slide.doubanVotes && <span className="ml-1.5 text-xs font-normal text-white/70">{slide.doubanVotes.toLocaleString("zh-CN")} 人评价</span>}</span>}
+            {showDoubanRating && !!slide.doubanRating && <span className="font-semibold text-douban">豆瓣 {slide.doubanScope} {slide.doubanRating.toFixed(1)}{!!slide.doubanVotes && <span className="ml-1.5 text-xs font-normal text-white/70">{slide.doubanVotes.toLocaleString("zh-CN")} 人评价</span>}</span>}
             <span>{meta.join("  ·  ")}</span>
           </div>
           {slide.overview && <p className="mt-4 line-clamp-2 max-w-lg text-sm leading-6 text-white/75 drop-shadow md:text-[15px] md:leading-7">{slide.overview}</p>}
           <div className="mt-6 flex flex-wrap items-center gap-3 md:mt-7">
             <Link href={`/${slide.id}`} prefetch={false} onNavigate={() => rememberCatalog(slide.id)}
-              className="inline-flex h-11 items-center gap-3 rounded-full bg-primary px-6 text-sm font-semibold text-black transition-colors hover:bg-[#ffdd95] md:h-12 md:px-7 md:text-[15px]">
+              className="inline-flex h-11 items-center gap-3 rounded-full bg-primary px-6 text-sm font-semibold text-black transition-colors hover:bg-[#f3dfc2] md:h-12 md:px-7 md:text-[15px]">
               查看详情 <ArrowRight size={17} />
             </Link>
             {slide.playUrl && <a href={slide.playUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2 rounded-full bg-white/15 px-5 text-sm backdrop-blur-md hover:bg-white/25 md:h-12">
