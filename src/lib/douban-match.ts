@@ -129,3 +129,36 @@ export function parseDoubanSuggestions(response: unknown): DoubanCandidate[] {
   }
   return result;
 }
+
+export type SeasonTarget = {
+  title: string;
+  originalTitle: string | null;
+  season: number;
+  name?: string;
+  year: string;
+  episodes: number;
+};
+
+export function assessSeason(target: SeasonTarget, candidate: DoubanCandidate) {
+  const { season, episodes, year } = target;
+  const names = [target.title, target.originalTitle ?? ""].map(clean).filter(Boolean);
+  const suffix = /(?:第[一二三四五六七八九十百\d]+季|season0*\d+|s0*\d+)$/iu;
+  const name = clean(candidate.title);
+  const sub = clean(target.name ?? "").replace(/^第[一二三四五六七八九十百\d]+季/u, "");
+  const number = candidateSeason(candidate);
+  const same = names.includes(name.replace(suffix, ""));
+  const named = sub.length >= 2 && names.some(base => name === base + sub || name === base + "之" + sub || (sub.startsWith(base) && name === sub && name !== base));
+  const numeric = names.some(base => !/\d$/.test(base) && name === base + season);
+  const issues: string[] = [];
+  if (candidate.type !== "tv" || !(same || named || numeric)) issues.push("剧名待核");
+  if (number !== null && number !== season) issues.push("季号不符");
+  if (number === null && !(numeric || named || (season === 1 && same))) issues.push("季号待核");
+  if (!/^\d{4}$/.test(year) || year !== candidate.year) issues.push(year && candidate.year ? "年份不符" : "缺少年份");
+  if (!episodes || episodes !== candidate.episodes) issues.push(episodes && candidate.episodes ? "集数不符" : "缺少集数");
+  return { candidate, issues, exact: !issues.length };
+}
+
+export function uniqueSeasonMatch(target: SeasonTarget, candidates: DoubanCandidate[]) {
+  const matches = candidates.filter(c => assessSeason(target, c).exact);
+  return new Set(matches.map(c => c.id)).size === 1 ? matches[0] : null;
+}

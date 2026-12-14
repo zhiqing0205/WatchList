@@ -13,7 +13,7 @@ export function readSeasons(raw: string | null) {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((entry): entry is { season_number: number; episode_count: number; name?: string } =>
+    return parsed.filter((entry): entry is { season_number: number; episode_count: number; name?: string; air_date?: string | null; id?: number } =>
       entry && Number.isInteger(entry.season_number) && entry.season_number > 0 &&
       Number.isInteger(entry.episode_count) && entry.episode_count >= 0
     ).sort((a, b) => a.season_number - b.season_number);

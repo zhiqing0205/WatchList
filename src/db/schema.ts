@@ -25,6 +25,8 @@ export const mediaItems = sqliteTable("media_items", {
   doubanUrl: text("douban_url"),
   doubanRating: real("douban_rating"),
   doubanVotes: integer("douban_votes"),
+  seasonReview: text("season_review"),
+  watchMonitor: text("watch_monitor"),
   doubanSeasons: text("douban_seasons"),
   doubanUpdatedAt: text("douban_updated_at"),
   sortOrder: integer("sort_order").default(0),

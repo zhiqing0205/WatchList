@@ -48,8 +48,8 @@ export async function addMediaFromTmdb(
     ? db.insert(tvProgress).values({
         mediaItemId: itemId,
         totalSeasons: details.number_of_seasons || 1,
-        seasonDetails: details.seasons ? JSON.stringify(details.seasons.map(({ season_number, episode_count, name }) => ({
-          season_number, episode_count, name,
+        seasonDetails: details.seasons ? JSON.stringify(details.seasons.map(({ season_number, episode_count, name, air_date, id }) => ({
+          season_number, episode_count, name, air_date, id,
         }))) : null,
       })
     : db.insert(movieProgress).values({ mediaItemId: itemId });

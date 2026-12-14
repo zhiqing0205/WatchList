@@ -83,8 +83,8 @@ async function persist(item: MediaItem, details: TmdbMediaDetails, manuallyStopp
   }).where(and(eq(mediaItems.id, item.id), eq(mediaItems.tmdbId, item.tmdbId))).returning({ id: mediaItems.id });
   const extra = [];
   if (item.mediaType === "tv" && details.seasons?.some(s => s.season_number > 0 && s.episode_count > 0)) {
-    const seasonDetails = JSON.stringify(details.seasons.map(({ season_number, episode_count, name }) => ({
-      season_number, episode_count, name,
+    const seasonDetails = JSON.stringify(details.seasons.map(({ season_number, episode_count, name, air_date, id }) => ({
+      season_number, episode_count, name, air_date, id,
     })));
     extra.push(db.update(tvProgress).set({ totalSeasons: details.number_of_seasons, seasonDetails })
       .where(eq(tvProgress.mediaItemId, item.id)));

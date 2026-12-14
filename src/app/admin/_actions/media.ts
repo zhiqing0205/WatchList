@@ -152,6 +152,7 @@ export async function getSiteConfig() {
   config.webdav_password_configured = String(!!config.webdav_password);
   config.cron_configured = String(!!process.env.CRON_SECRET);
   delete config.webdav_password;
+  for (const key of Object.keys(config)) if (key.startsWith("private_")) delete config[key];
   return config;
 }
 

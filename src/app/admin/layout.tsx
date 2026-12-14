@@ -7,6 +7,7 @@ import { signOut } from "next-auth/react";
 import {
   LayoutGrid,
   Library,
+  Layers3, Radio, Sparkles,
   Settings,
   LogOut,
   ScrollText,
@@ -22,6 +23,9 @@ import { AdminPulseIcon } from "@/components/app-icon";
 const monitorNav = [
   { href: "/admin", label: "仪表盘", icon: LayoutGrid },
   { href: "/admin/library", label: "影视管理", icon: Library },
+  { href: "/admin/monitor", label: "追剧监控", icon: Radio },
+  { href: "/admin/seasons", label: "分季核对", icon: Layers3 },
+  { href: "/admin/discover", label: "为你推荐", icon: Sparkles },
   { href: "/admin/library/ratings", label: "评分历史", icon: History },
 ];
 
@@ -94,7 +98,7 @@ export default function AdminLayout({
   return (
     <div className="admin-theme flex h-dvh overflow-hidden bg-[#0B0F14] text-[#E6EDF3]">
       {/* Desktop sidebar (248px Home Energy style) */}
-      <aside className="hidden w-[204px] lg:w-[224px] shrink-0 border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 md:flex md:flex-col md:justify-between">
+      <aside className="hidden w-[204px] lg:w-[224px] shrink-0 overflow-y-auto border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 md:flex md:flex-col md:justify-between">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <AdminPulseIcon className="h-7 w-7 shrink-0" />
@@ -146,7 +150,7 @@ export default function AdminLayout({
       {/* Mobile slide-out menu */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-64 flex-col justify-between border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 transition-transform duration-200 md:hidden",
+          "fixed inset-y-0 left-0 z-50 flex w-64 flex-col overflow-y-auto justify-between border-r border-[#1F2833] bg-[#0B0F14] px-4 py-5 transition-transform duration-200 md:hidden",
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >

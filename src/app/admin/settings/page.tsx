@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -264,6 +265,7 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">豆瓣配置</CardTitle>
+          <Link href="/admin/monitor#sources" className="text-sm text-primary">配置 M-Team 与 PanSou 追剧监控 ↗</Link>
           {config.cron_configured === "false" && <p className="text-xs text-amber-400">请在部署设置中配置 CRON_SECRET，未配置时定时任务不会运行。</p>}
         </CardHeader>
         <CardContent className="space-y-4">
@@ -289,7 +291,7 @@ export default function SettingsPage() {
             <div className="space-y-0.5">
               <Label className="text-sm font-medium">自动补齐豆瓣链接</Label>
               <p className="text-xs text-muted-foreground">
-                添加影视时自动匹配，每日再检查最多 4 部缺少链接的影视。只补唯一匹配，保留已有链接。
+                添加影视时自动匹配，每日再检查最多 4 部缺链影视和 3 部多季剧。只补唯一匹配，保留已有链接。
               </p>
             </div>
             <Switch checked={autoMatch} aria-label="自动补齐豆瓣链接"

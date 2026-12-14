@@ -46,12 +46,21 @@ export interface TmdbMediaDetails {
   origin_country?: string[];
   status?: string; // TV: "Returning Series", "Ended", "Canceled", etc. Movie: "Released", "In Production", etc.
   runtime?: number;
+  last_episode_to_air?: TmdbEpisodeInfo | null;
+  next_episode_to_air?: TmdbEpisodeInfo | null;
   number_of_seasons?: number;
   number_of_episodes?: number;
   seasons?: TmdbSeason[];
   credits?: {
     cast: TmdbCastMember[];
   };
+}
+
+export interface TmdbEpisodeInfo {
+  season_number: number;
+  episode_number: number;
+  air_date: string | null;
+  episode_type?: string;
 }
 
 export interface TmdbSeason {
@@ -119,6 +128,10 @@ export async function searchMedia(
     query,
     page: String(page),
   });
+}
+
+export async function relatedTitles(type: "movie" | "tv", id: number) {
+  return tmdbFetch<TmdbSearchResponse>(`/${type}/${id}/recommendations`, { page: "1" });
 }
 
 export async function getMediaDetails(

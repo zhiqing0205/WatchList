@@ -92,6 +92,8 @@ const migrationStatements = [
   `ALTER TABLE \`media_items\` ADD COLUMN \`douban_votes\` integer`,
   `ALTER TABLE \`media_items\` ADD COLUMN \`douban_updated_at\` text`,
   `ALTER TABLE \`media_items\` ADD COLUMN \`douban_seasons\` text`,
+  `ALTER TABLE \`media_items\` ADD COLUMN \`season_review\` text`,
+  `ALTER TABLE \`media_items\` ADD COLUMN \`watch_monitor\` text`,
   // System logs table
   `CREATE TABLE IF NOT EXISTS \`system_logs\` (
     \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
