@@ -77,6 +77,7 @@ export function titles(source: SourceName, value: unknown) {
 
 export type SourceHit = { title: string; detail: string; url: string | null; password?: string; channel?: string };
 const drives: Record<string, string> = {
+  "guangyapan.com": "光鸭云盘",
   "pan.quark.cn": "夸克",
   "pan.baidu.com": "百度网盘",
   "yun.baidu.com": "百度网盘",
@@ -92,6 +93,7 @@ const drives: Record<string, string> = {
   "123pan.com": "123 云盘",
   "123865.com": "123 云盘",
   "123684.com": "123 云盘",
+  "123685.com": "123 云盘",
   "123912.com": "123 云盘",
   "123pan.cn": "123 云盘",
   "123592.com": "123 云盘",
@@ -127,10 +129,19 @@ function channelName(source?: string | null) {
   return value ? (value[1].toLowerCase() === "plugin" ? "插件 · " : "频道 · ") + value[2] : undefined;
 }
 
+const torrentId = /^urn:(?:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})|btmh:1220[a-f0-9]{64})$/i;
+
 function sharedLink(raw?: string | null) {
-  if (!raw || raw.length > 2048) return null;
+  if (!raw || raw.length > 8192) return null;
+  const value = raw.trim();
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
   try {
-    const url = new URL(raw);
+    const url = new URL(value);
+    if (url.protocol === "magnet:") {
+      if (!/^magnet:\?/i.test(value) || !url.searchParams.getAll("xt").some((id) => torrentId.test(id)))
+        return null;
+      return { site: "磁力", url: url.href };
+    }
     const host = url.hostname.replace(/^www\./, "");
     if (
       !["http:", "https:"].includes(url.protocol) ||
@@ -148,13 +159,13 @@ function sharedLink(raw?: string | null) {
 }
 function text(raw?: string | null) {
   return (raw || "")
-    .replace(/<[^>]*>|https?:\/\/\S+/gi, " ")
+    .replace(/<[^>]*>|https?:\/\/\S+|magnet:\?\S+/gi, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
 }
 
-// Never relay upstream objects, credentials, download tickets or tracker URLs.
+// Only return display fields, validated share links and M-Team detail pages.
 export function searchHits(source: SourceName, value: unknown): SourceHit[] {
   if (source === "mteam")
     return mteamData(value).map((i) => {

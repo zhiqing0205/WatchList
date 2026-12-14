@@ -57,3 +57,37 @@ test("PanSou groups links by host, accepts channel labels and hides untrusted so
   assert.deepEqual(hits.map(i=>i.detail),["百度网盘","夸克","其他"]);
   assert.deepEqual(hits.map(i=>i.channel),["插件 · sample","频道 · films",undefined]);
 });
+
+test("PanSou accepts Guangya share links and preserves the link and separate access code", () => {
+  const url = "https://www.guangyapan.com/s/demo_1-A?pwd=12ab#folder";
+  const hits = searchHits("pansou", { merged_by_type: { guangya: [
+    { note: "Episode", url, password: "12ab" },
+    { note: "Duplicate", url },
+    { note: "Fake", url: "https://guangyapan.com.fake.example/s/test" },
+  ] } });
+  assert.equal(hits.length, 2);
+  assert.equal(hits[0].detail, "光鸭云盘");
+  assert.equal(hits[0].url, url);
+  assert.equal(hits[0].password, "12ab");
+  assert.equal(hits[1].url, null);
+});
+
+test("PanSou keeps distinct magnets with identical notes, including base32 and v2 hashes", () => {
+  const links = [
+    "magnet:?xt=urn:btih:" + "a".repeat(40) + "&dn=Sample%20Name",
+    "magnet:?xt=urn:btih:" + "B".repeat(32),
+    "magnet:?xt=urn:btmh:1220" + "c".repeat(64),
+  ];
+  const hits = searchHits("pansou", { data: { merged_by_type: {
+    magnet: [...links,links[0]].map(url => ({note:"Sample",url})),
+  } } });
+  assert.deepEqual(hits.map(hit=>hit.url),links);
+  assert.ok(hits.every(hit => hit.detail==="磁力"));
+});
+
+test("malformed magnets and arbitrary protocols never become open or copy actions", () => {
+  for (const url of ["javascript:alert(0)", "magnet:?xt=invalid", "magnet:?xt=urn:btih:1234", "magnet://test?xt=urn:btih:"+"a".repeat(40), "data:text/plain,word"]) {
+    const [hit] = searchHits("pansou",{results:[{title:"Note",links:[{type:"magnet",url}]}]});
+    assert.equal(hit.url,null);
+  }
+});

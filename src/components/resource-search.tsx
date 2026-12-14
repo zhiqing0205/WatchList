@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState, useEffect } from "react";
-import { Copy, ExternalLink, Loader2, Search } from "lucide-react";
+import { Check, Copy, ExternalLink, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,60 @@ export function ResourceSearch({ title, iconOnly, className, cinema = false }: P
       </DialogTrigger>
       {open && <SearchBox cinema={cinema} initial={title.slice(0, 120)} />}
     </Dialog>
+  );
+}
+
+function LinkActions({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState(false);
+  const magnet = url.startsWith("magnet:");
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1700);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setManual(false);
+    } catch {
+      setManual(true);
+    }
+  }
+  const action =
+    "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-border px-2.5 text-xs hover:border-primary/50 hover:text-primary";
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-2 max-sm:col-span-full max-sm:justify-end">
+        <button type="button" onClick={copy} className={action + " text-primary"} aria-live="polite">
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? "已复制" : magnet ? "复制磁力" : "复制链接"}
+        </button>
+        <a
+          href={url}
+          target={magnet ? undefined : "_blank"}
+          rel="noopener noreferrer nofollow"
+          title={magnet ? "用已安装的磁力客户端打开" : "在新窗口打开"}
+          className={action}
+        >
+          打开
+          <ExternalLink size={13} />
+        </a>
+      </div>
+      {manual && (
+        <label className="col-span-full space-y-1 text-xs text-muted-foreground">
+          浏览器未允许自动复制，请手动复制下方链接
+          <Input
+            aria-label="手动复制链接"
+            readOnly
+            value={url}
+            onFocus={(e) => e.target.select()}
+            onClick={(e) => e.currentTarget.select()}
+          />
+        </label>
+      )}
+    </>
   );
 }
 
@@ -72,7 +126,9 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
     list.current?.scrollTo({ top: 0 });
   }
   const shown = tab ? [tab] : providers;
-  const filtered = shown
+  // Keep already visible results in place when the other source finishes.
+  const ordered = tab ? [tab] : (Object.keys(results) as SourceName[]);
+  const filtered = ordered
     .flatMap((source) => (results[source]?.hits || []).map((r) => ({ ...r, source })))
     .filter((r) => (r.title + " " + r.detail).toLowerCase().includes(filter.trim().toLowerCase()));
   const pan = filtered.filter((r) => r.source === "pansou");
@@ -84,7 +140,9 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
   const drives = groups(pan.map((r) => r.detail));
   const channels = groups(pan.filter((r) => !drive || r.detail === drive).map((r) => r.channel || ""));
   const hits = filtered.filter((r) => (!drive || r.detail === drive) && (!channel || r.channel === channel));
-  const loading = shown.filter((s) => !results[s]);
+  const loading = shown.some((s) => !results[s]);
+  const waiting = loading && !hits.length;
+  const sameRequest = providers.some((s) => !results[s]) && draft.trim() === query.title;
   return (
     <DialogContent
       className={
@@ -103,7 +161,7 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!draft.trim()) return;
+          if (!draft.trim() || sameRequest) return;
           setResults({});
           setFilter("");
           setDrive("");
@@ -119,12 +177,8 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
           placeholder="输入片名、年份或季号"
           onChange={(e) => setDraft(e.target.value)}
         />
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!draft.trim() || (loading.length > 0 && draft.trim() === query.title)}
-        >
-          {loading.length > 0 && draft.trim() === query.title ? <Loader2 className="animate-spin" /> : <Search />}
+        <Button type="submit" size="sm" disabled={!draft.trim() || sameRequest}>
+          <Search />
           搜索
         </Button>
       </form>
@@ -142,8 +196,7 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
               reset();
             }}
           >
-            {s && !results[s] && <Loader2 className="size-3 animate-spin" />}
-            {s ? labels[s] : "全部"} {s ? (results[s]?.hits?.length ?? (results[s] ? "–" : "…")) : ""}
+            {s ? labels[s] : "全部"} {s ? results[s]?.hits?.length : null}
           </Button>
         ))}
       </div>
@@ -216,10 +269,10 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
         ref={list}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t pr-1"
       >
-        {loading.length > 0 && !hits.length && (
-          <div aria-hidden className="space-y-5 py-4">
+        {waiting && (
+          <div role="status" aria-label="正在搜索资源" className="space-y-5 py-4 motion-safe:animate-pulse">
             {Array.from({ length: 3 }, (_, i) => (
-              <div key={i} className="flex animate-pulse items-center gap-4 motion-reduce:animate-none">
+              <div key={i} className="flex items-center gap-4">
                 <div className="flex-1 space-y-2">
                   <div className="h-3 w-16 rounded bg-primary/20" />
                   <div className="h-4 w-11/12 rounded bg-white/10" />
@@ -230,34 +283,33 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
             ))}
           </div>
         )}
-        {shown.map((s) => {
-          const value = results[s];
-          if (!value)
-            return (
-              <p key={s} role="status" className="flex gap-2 py-3 text-xs text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-                {labels[s]} 搜索中
+        {!waiting &&
+          shown.map((s) => {
+            const value = results[s];
+            if (!value) return null;
+            const msg = value.error || (value.hits === null ? "尚未配置" : "");
+            return msg ? (
+              <p key={s} className="py-2 text-sm text-muted-foreground">
+                {labels[s]} · {msg}{" "}
+                {value.hits === null && (
+                  <Link className="text-primary" href="/admin/settings#sources">
+                    前往设置
+                  </Link>
+                )}
               </p>
-            );
-          const msg =
-            value.error || (value.hits === null ? "尚未配置" : !value.hits?.length ? "未找到匹配结果" : "");
-          return msg ? (
-            <p key={s} className="py-2 text-sm text-muted-foreground">
-              {labels[s]} · {msg}{" "}
-              {value.hits === null && (
-                <Link className="text-primary" href="/admin/settings#sources">
-                  前往设置
-                </Link>
-              )}
-            </p>
-          ) : null;
-        })}
-        {!loading.length && !hits.length && filter && (
-          <p className="py-4 text-sm text-muted-foreground">没有符合筛选条件的结果</p>
+            ) : null;
+          })}
+        {!loading && !hits.length && shown.some((s) => Array.isArray(results[s]?.hits)) && (
+          <p className="py-4 text-sm text-muted-foreground">
+            {filter ? "没有符合筛选条件的结果" : "未找到匹配结果"}
+          </p>
         )}
-        {hits.slice(0, limit).map((item, i) => (
-          <article key={i} className="flex items-start gap-3 border-b py-3 text-sm">
-            <div className="min-w-0 flex-1 space-y-1">
+        {hits.slice(0, limit).map((item) => (
+          <article
+            key={item.source + ":" + (item.url ?? item.detail + ":" + item.title)}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b py-3 text-sm sm:gap-4"
+          >
+            <div className="min-w-0 space-y-1 max-sm:col-span-full">
               <p className="flex flex-wrap items-center gap-2 text-xs text-primary">
                 {item.source === "mteam" ? "M-Team" : item.detail}
                 {item.channel && <span className="text-muted-foreground">{item.channel}</span>}
@@ -284,15 +336,7 @@ function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
               )}
             </div>
             {item.url ? (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-2 text-xs hover:text-primary"
-              >
-                打开
-                <ExternalLink size={13} />
-              </a>
+              <LinkActions url={item.url} />
             ) : (
               <span className="text-xs text-muted-foreground">仅标题</span>
             )}
