@@ -229,3 +229,20 @@ export function getHomeCatalog(sorts: Record<string, CatalogSort>) {
   // Only cache the common landing page, never an unbounded set of URL combinations.
   return Object.keys(sorts).length ? homeCatalog(sorts) : cachedHome();
 }
+
+// Public artwork only. Never expose hidden titles, personal notes or playback links.
+const relatedIndex = unstable_cache(async()=>{
+  await ensureMigrated();
+  return db.select({id:media.id,title:media.title,poster:media.posterPath,mediaType:media.mediaType,
+    genres:media.genres,origin:media.originCountry,date:media.releaseDate})
+    .from(media).where(eq(media.isVisible,true));
+},["related-library-v1"],{revalidate:300,tags:[CATALOG_TAG]});
+
+export async function relatedLibrary(id:number,genres:string[],origin:string|null,type:string){
+ const rows=await relatedIndex();
+ return rows.filter(r=>r.id!==id&&r.poster)
+   .map(row=>({row,common:genres.filter(name=>row.genres?.includes('"'+name+'"')).length}))
+   .filter(r=>r.common>0)
+   .map(({row,common})=>({...row,score:common*3+Number(row.mediaType===type)*2+Number(!!origin&&row.origin===origin)}))
+   .sort((a,b)=>b.score-a.score||(b.date??"").localeCompare(a.date??"")).slice(0,6);
+}

@@ -27,7 +27,7 @@ function Note({ review: r, repeat = false }: { review: Review; repeat?: boolean 
   );
 }
 export function Audience({ reviews, scope }: { reviews: Review[]; scope: string }) {
-  const [mode, setMode] = useState<Mode>("off");
+  const [mode, setMode] = useState<Mode | null>(null);
   const [paused, setPaused] = useState(false);
   const [away, setAway] = useState(false);
   const section = useRef<HTMLElement>(null);
@@ -62,6 +62,7 @@ export function Audience({ reviews, scope }: { reviews: Review[]; scope: string 
       localStorage.setItem(preference, next);
     } catch {}
   }
+  if (mode===null) return null;
   const source = reviews[0].votes === null ? "TMDB 影评摘录" : "豆瓣高赞短评";
   const count = reviews.length >= 6 ? 2 : 1;
   const lanes = Array.from({ length: count }, (_, i) => reviews.filter((_, j) => j % count === i));
@@ -74,7 +75,7 @@ export function Audience({ reviews, scope }: { reviews: Review[]; scope: string 
       data-closed={mode === "off" ? "" : undefined}
       className="min-w-0 text-white drop-shadow-sm"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-1">
         <h2 className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90 md:text-sm">
           <MessageSquareText size={17} className="text-primary" />
           {source}
@@ -129,7 +130,7 @@ export function Audience({ reviews, scope }: { reviews: Review[]; scope: string 
         </div>
       )}
       {mode === "list" && (
-        <div className="mt-2 grid max-h-40 gap-2 overflow-y-auto md:grid-cols-2">
+        <div className="mt-2 grid max-h-20 gap-2 overflow-y-auto overscroll-contain md:grid-cols-2">
           {reviews.map((r) => (
             <Note key={r.link} review={r} />
           ))}

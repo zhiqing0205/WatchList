@@ -1,6 +1,8 @@
 export type TasteItem = {
   tmdbId: number;
   title: string;
+  originalTitle?: string | null;
+  releaseDate?: string | null;
   mediaType: "movie" | "tv";
   genres: string[];
   country: string | null;
@@ -41,6 +43,8 @@ export function preferences(rows: TasteItem[]) {
 export type Suggestion = {
   tmdbId: number;
   title: string;
+  originalTitle?: string | null;
+  releaseDate?: string | null;
   year: string;
   mediaType: "movie" | "tv";
   poster: string | null;
@@ -65,6 +69,40 @@ export function candidateCountry(country?: string, filter?: string, language?: s
   return language === "ja" ? "JP" : language === "ko" ? "KR" : undefined;
 }
 
+type Identity = Pick<TasteItem, "tmdbId" | "title" | "originalTitle" | "mediaType" | "releaseDate"> & {
+  year?: string;
+};
+export function distinctTitles<T extends Identity>(library: Identity[], pool: T[]): T[] {
+  const ids = new Set<number>();
+  const names = new Map<string, Set<string>>();
+  function admit(item: Identity) {
+    if (ids.has(item.tmdbId)) return false;
+    const keys = [item.title, item.originalTitle]
+      .map((name) =>
+        name
+          ?.normalize("NFKC")
+          .toLowerCase()
+          .replace(/[\p{P}\p{Z}\s]/gu, "")
+          .replace(/(?:第一季|第1季|season1|s01)$/, ""),
+      )
+      .filter(Boolean)
+      .map((k) => item.mediaType + ":" + k);
+    const year = item.releaseDate?.slice(0, 4) || item.year || "";
+    const duplicate = keys.some((k) => {
+      const years = names.get(k);
+      return years && (!year || years.has("") || years.has(year));
+    });
+    ids.add(item.tmdbId);
+    if (duplicate) return false;
+    for (const k of keys) {
+      if (!names.has(k)) names.set(k, new Set());
+      names.get(k)!.add(year);
+    }
+    return true;
+  }
+  library.forEach(admit);
+  return pool.filter(admit);
+}
 export function recommend(rows: TasteItem[], pool: Suggestion[], hidden: string[]) {
   const profile = preferences(rows);
   const existing = new Set(rows.map((row) => row.tmdbId));
@@ -95,7 +133,10 @@ export function recommend(rows: TasteItem[], pool: Suggestion[], hidden: string[
       }
     } else unique.set(key, { ...item, reason, weight });
   }
-  return [...unique.values()].sort((a, b) => b.weight - a.weight);
+  return distinctTitles(
+    rows,
+    [...unique.values()].sort((a, b) => b.weight - a.weight),
+  );
 }
 
 type Ranked = ReturnType<typeof recommend>[number];

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { uniqueSeasonMatch, assessSeason } from "../src/lib/douban-match.ts";
-import { candidateCountry, mixPicks, preferences, recommend } from "../src/lib/recommend.ts";
+import { distinctTitles, candidateCountry, mixPicks, preferences, recommend } from "../src/lib/recommend.ts";
 import { broadcast, releaseHints, monitorKey } from "../src/lib/airing.ts";
 
 test("require the exact season, year, episode count and an unambiguous name", () => {
@@ -104,4 +104,12 @@ test("known origin overrides language and the regional discovery query fills mis
   assert.equal(candidateCountry("US","CN","ja"),"US");
   assert.equal(candidateCountry(undefined,"CN","zh"),"CN");
   assert.equal(candidateCountry(undefined,undefined,"en"),undefined);
+});
+
+test("recommendations exclude aliases from the library and repeated batches without excluding remakes",()=>{
+ const library=[{tmdbId:1,title:"长 夜",originalTitle:"The Night",releaseDate:"2023-04-01",mediaType:"tv"}];
+ const rows=[["Other",2025],["长夜 第一季",2023],["The-Night",2023],["长夜",2025],["长夜",2025],["新片",2024]]
+  .map(([title,year],i)=>({title,year:String(year),mediaType:"tv",tmdbId:i+1}));
+ assert.deepEqual(distinctTitles(library,rows).map(r=>r.tmdbId),[4,6]);
+ assert.deepEqual(distinctTitles(library,[...rows,...rows]).map(r=>r.tmdbId),[4,6]);
 });

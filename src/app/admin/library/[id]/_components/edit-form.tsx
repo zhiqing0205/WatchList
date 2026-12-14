@@ -266,7 +266,7 @@ export function MediaEditForm({ item, allTags: initialTags, ratingHistory }: Edi
         </div>
 
         <div className="self-start overflow-hidden rounded-xl border bg-card md:col-span-2">
-          <MediaFields key={item.updatedAt} item={item} tags={initialTags} />
+          <MediaFields key={JSON.stringify([item.updatedAt, item.doubanUpdatedAt, item.doubanUrl, item.doubanSeasons, item.status, item.progress, item.tags, item.rating, item.notes, item.playUrl, item.isVisible])} item={item} tags={initialTags} />
         </div>
       </div>
 

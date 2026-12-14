@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { ResourceSearch } from "@/components/resource-search";
-import { getMediaItem, publicRatingHistory } from "@/lib/catalog";
+import { getMediaItem, publicRatingHistory, relatedLibrary } from "@/lib/catalog";
 import { cache, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Play, Star, ExternalLink, MessageSquareQuote } from "lucide-react";
 import { auth } from "@/lib/auth";
-import { computeTvWatchedInfo, readGenres } from "@/lib/progress";
+import { computeTvWatchedInfo, readGenres, readSeasons } from "@/lib/progress";
 import { BackToCatalog } from "@/components/catalog-navigation";
 import { STATUS_LABELS } from "@/lib/status";
 import { CastSection } from "./_components/cast-section";
@@ -25,6 +25,7 @@ import { configValues } from "@/lib/activity";
 import { displayBackdrop } from "@/lib/artwork";
 import { tmdbComments } from "@/lib/reviews";
 import { Audience } from "./_components/audience";
+import { Episodes } from "./_components/episodes";
 import { Stills } from "./_components/stills";
 
 interface Props {
@@ -124,6 +125,44 @@ async function Reviews({ mediaType, tmdbId, url, scope }: Film & { url: string |
   return excerpts.length ? <Audience reviews={excerpts} scope="" /> : null;
 }
 
+async function Related({
+  id,
+  genres,
+  origin,
+  type,
+}: {
+  id: number;
+  genres: string[];
+  origin: string | null;
+  type: string;
+}) {
+  const rows = await relatedLibrary(id, genres, origin, type);
+  if (!rows.length) return null;
+  return (
+    <section aria-label="片库相似作品" className="cinema-wrap mt-9 border-t border-white/10 pt-6">
+      <h2 className="mb-5 text-lg font-semibold">片库里的相似作品</h2>
+      <div className="grid grid-cols-3 gap-3 sm:grid-cols-6 md:gap-5">
+        {rows.map((r) => (
+          <Link key={r.id} href={"/" + r.id} prefetch={false} className="group min-w-0">
+            <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-card">
+              <Image
+                src={getImageUrl(r.poster, "w500")}
+                alt=""
+                fill
+                sizes="(max-width:640px) 30vw, 15vw"
+                className="object-cover transition-transform group-hover:scale-105"
+              />
+            </div>
+            <p className="mt-2 truncate text-sm group-hover:text-primary">{r.title}</p>
+            <p className="text-xs text-muted-foreground">
+              {[r.date?.slice(0, 4), r.mediaType === "tv" ? "剧集" : "电影"].filter(Boolean).join(" · ")}
+            </p>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
 export default async function MediaDetailPage({ params }: Props) {
   const { id } = await params;
   const mediaId = Number(id);
@@ -146,6 +185,9 @@ export default async function MediaDetailPage({ params }: Props) {
     item.mediaType === "movie" && item.progress && "watched" in item.progress ? item.progress : null;
 
   const tvInfo = tvProg ? computeTvWatchedInfo(tvProg) : null;
+  const availableSeasons = readSeasons(tvProg?.seasonDetails ?? null)
+    .filter((s) => s.episode_count > 0)
+    .map((s) => ({ number: s.season_number, count: s.episode_count, year: s.air_date?.slice(0, 4) || "" }));
   const watchPercent = item.mediaType === "movie" ? (movieProg?.watched ? 100 : 0) : tvInfo?.progressPercent || 0;
   const scope = scopeLabel(tvProg?.totalSeasons, item.doubanSeasons);
   const extra = showDoubanRating ? readDoubanSeasons(item.doubanSeasons).entries : [];
@@ -256,7 +298,13 @@ export default async function MediaDetailPage({ params }: Props) {
                       立即播放
                     </a>
                   )}
-                  {isLoggedIn && <ResourceSearch title={item.title} className="h-11 rounded-full border-white/25 bg-black/20 px-5 text-sm text-white hover:bg-white/10" />}
+                  {isLoggedIn && (
+                    <ResourceSearch
+                      cinema
+                      title={item.title}
+                      className="h-11 rounded-full border-white/25 bg-black/20 px-5 text-sm text-white hover:bg-white/10"
+                    />
+                  )}
                   {showDoubanRating && item.doubanUrl && (
                     <a
                       href={item.doubanUrl}
@@ -316,7 +364,7 @@ export default async function MediaDetailPage({ params }: Props) {
       </section>
 
       <div className="cinema-wrap grid gap-6 lg:grid-cols-12">
-        <div className="space-y-6 empty:hidden lg:col-span-8">
+        <div className="min-w-0 space-y-6 empty:hidden lg:col-span-8">
           {/* Creator Note card */}
           {item.notes && (
             <section className="rounded-[14px] border border-white/10 border-l-[3px] border-l-primary bg-white/[.035] p-6">
@@ -328,6 +376,14 @@ export default async function MediaDetailPage({ params }: Props) {
             </section>
           )}
 
+          {!!availableSeasons.length && tvProg && (
+            <Episodes
+              tmdbId={item.tmdbId}
+              seasons={availableSeasons}
+              current={tvProg.currentSeason || 1}
+              episode={tvProg.currentEpisode || 0}
+            />
+          )}
           {/* Non-blocking streamed Cast Section */}
           <Suspense
             fallback={
@@ -467,6 +523,9 @@ export default async function MediaDetailPage({ params }: Props) {
           </section>
         </div>
       </div>
+      <Suspense fallback={null}>
+        <Related id={item.id} genres={genres} origin={item.originCountry} type={item.mediaType} />
+      </Suspense>
     </>
   );
 }

@@ -49,6 +49,19 @@ export async function dismissSuggestion(id: string) {
     .values({ key, value })
     .onConflictDoUpdate({ target: siteConfig.key, set: { value } });
 }
+export async function getLibraryIdentities() {
+  await requireAdmin();
+  await ensureMigrated();
+  return db
+    .select({
+      tmdbId: m.tmdbId,
+      title: m.title,
+      originalTitle: m.originalTitle,
+      releaseDate: m.releaseDate,
+      mediaType: m.mediaType,
+    })
+    .from(m);
+}
 export async function getSuggestions(page: number) {
   await requireAdmin();
   await ensureMigrated();
@@ -57,6 +70,8 @@ export async function getSuggestions(page: number) {
       .select({
         tmdbId: m.tmdbId,
         title: m.title,
+        originalTitle: m.originalTitle,
+        releaseDate: m.releaseDate,
         mediaType: m.mediaType,
         country: m.originCountry,
         rating: m.rating,
@@ -113,6 +128,7 @@ export async function getSuggestions(page: number) {
         tmdbId: r.id,
         mediaType: seed.mediaType,
         title: r.title || r.name || "",
+        originalTitle: r.original_title || r.original_name,
         year: (r.first_air_date || r.release_date || "").slice(0, 4),
         poster: r.poster_path,
         score: r.vote_average || 0,
@@ -126,6 +142,13 @@ export async function getSuggestions(page: number) {
   });
   const picks = recommend(rows, pool, hidden);
   return {
+    library: rows.map(({ tmdbId, title, originalTitle, releaseDate, mediaType }) => ({
+      tmdbId,
+      title,
+      originalTitle,
+      releaseDate,
+      mediaType,
+    })),
     count: seeds.length,
     top,
     picks,

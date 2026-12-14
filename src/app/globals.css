@@ -207,6 +207,10 @@
   --surface: #252420;
   --raised: #302e29;
   --muted: #302e29;
+  --input: #514b41;
+  --secondary: #37332d;
+  --secondary-foreground: #f1eee6;
+  --accent-foreground: #f6f2ea;
   --accent: #37352e;
   --muted-foreground: #b8b1a5;
   --card: #252420;
@@ -336,8 +340,13 @@
   .cinema-hero > .cinema-light { mask-image: linear-gradient(black 50%, transparent 96%); }
 }
 
-.review-space { min-height: 8.75rem; }
-.review-space:has([data-closed]) { min-height: 3.5rem; }
+.review-space { height: 9rem; overflow: hidden; }
+.review-space > section { min-height: 0; }
+.review-space [data-closed] { align-self: flex-end; }
+@media (max-width: 370px) {
+  .review-space h2 svg { display: none; }
+  .review-space button { padding-inline: .2rem; }
+}
 .review-strip {
   mask-image: linear-gradient(to right, transparent, black 3%, black 97%, transparent);
 }

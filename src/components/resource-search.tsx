@@ -11,9 +11,9 @@ import type { SourceName, SourceHit } from "@/lib/source-results";
 const providers = ["mteam", "pansou"] as const;
 const labels = { mteam: "M-Team", pansou: "PanSou" };
 type Result = { hits?: SourceHit[] | null; error?: string };
-type Props = { title: string; iconOnly?: boolean; className?: string };
+type Props = { title: string; iconOnly?: boolean; cinema?: boolean; className?: string };
 
-export function ResourceSearch({ title, iconOnly, className }: Props) {
+export function ResourceSearch({ title, iconOnly, className, cinema = false }: Props) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -30,12 +30,12 @@ export function ResourceSearch({ title, iconOnly, className }: Props) {
           {!iconOnly && "搜资源"}
         </Button>
       </DialogTrigger>
-      {open && <SearchBox initial={title.slice(0, 120)} />}
+      {open && <SearchBox cinema={cinema} initial={title.slice(0, 120)} />}
     </Dialog>
   );
 }
 
-function SearchBox({ initial }: { initial: string }) {
+function SearchBox({ initial, cinema }: { initial: string; cinema: boolean }) {
   const [draft, setDraft] = useState(initial);
   const [query, setQuery] = useState({ title: initial });
   const [drive, setDrive] = useState("");
@@ -87,7 +87,10 @@ function SearchBox({ initial }: { initial: string }) {
   const loading = shown.filter((s) => !results[s]);
   return (
     <DialogContent
-      className="admin-theme flex h-[min(90dvh,780px)] flex-col gap-3 overflow-hidden rounded-2xl bg-card p-4 sm:max-w-3xl sm:p-6"
+      className={
+        (cinema ? "cinema-shell border-white/15 shadow-2xl " : "admin-theme ") +
+        "flex h-[min(90dvh,780px)] flex-col gap-3 overflow-hidden rounded-2xl bg-card p-4 sm:max-w-3xl sm:p-6"
+      }
       onOpenAutoFocus={(e) => e.preventDefault()}
     >
       <div>
@@ -121,7 +124,7 @@ function SearchBox({ initial }: { initial: string }) {
           size="sm"
           disabled={!draft.trim() || (loading.length > 0 && draft.trim() === query.title)}
         >
-          <Search />
+          {loading.length > 0 && draft.trim() === query.title ? <Loader2 className="animate-spin" /> : <Search />}
           搜索
         </Button>
       </form>
@@ -139,6 +142,7 @@ function SearchBox({ initial }: { initial: string }) {
               reset();
             }}
           >
+            {s && !results[s] && <Loader2 className="size-3 animate-spin" />}
             {s ? labels[s] : "全部"} {s ? (results[s]?.hits?.length ?? (results[s] ? "–" : "…")) : ""}
           </Button>
         ))}
@@ -212,6 +216,20 @@ function SearchBox({ initial }: { initial: string }) {
         ref={list}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t pr-1"
       >
+        {loading.length > 0 && !hits.length && (
+          <div aria-hidden className="space-y-5 py-4">
+            {Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="flex animate-pulse items-center gap-4 motion-reduce:animate-none">
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-16 rounded bg-primary/20" />
+                  <div className="h-4 w-11/12 rounded bg-white/10" />
+                  <div className="h-3 w-2/3 rounded bg-white/5" />
+                </div>
+                <div className="h-8 w-14 rounded border border-white/10" />
+              </div>
+            ))}
+          </div>
+        )}
         {shown.map((s) => {
           const value = results[s];
           if (!value)

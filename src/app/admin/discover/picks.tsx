@@ -1,14 +1,14 @@
 "use client";
 
 import { ResourceSearch } from "@/components/resource-search";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { Dices, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { mixPicks, type RegionFilter } from "@/lib/recommend";
+import { distinctTitles, mixPicks, type RegionFilter } from "@/lib/recommend";
 import { getImageUrl, getCountryName } from "@/lib/tmdb";
-import { dismissSuggestion, getSuggestions } from "../_actions/discover";
+import { dismissSuggestion, getSuggestions, getLibraryIdentities } from "../_actions/discover";
 import { importMediaByTmdbId } from "../_actions/media";
 
 type Data = Awaited<ReturnType<typeof getSuggestions>>;
@@ -19,6 +19,74 @@ export function Picks({ initial }: { initial: Data }) {
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const [limit, setLimit] = useState(12);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [retry, setRetry] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [extraLibrary, setExtraLibrary] = useState<Data["library"]>([]);
+  const items = useMemo(
+    () =>
+      mixPicks(
+        distinctTitles([...initial.library, ...extraLibrary], data.picks).filter(
+          (r) => !hiddenIds.includes(r.mediaType + "-" + r.tmdbId),
+        ),
+        region,
+        type,
+      ),
+    [initial.library, extraLibrary, data.picks, region, type, hiddenIds],
+  );
+  const buffered = items.length > limit;
+  const hasMore = buffered || (page < 7 && data.count > 0);
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || !hasMore || busy || moreBusy || retry) return;
+    let live = true;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting || !live) return;
+        observer.disconnect();
+        if (buffered) {
+          setLimit((n) => n + 12);
+          return;
+        }
+        setMoreBusy(true);
+        getSuggestions(page + 1)
+          .then((next) => {
+            if (next.failed && !next.picks.length) {
+              setRetry(true);
+              return;
+            }
+            setData((old) => ({ ...next, picks: distinctTitles(next.library, [...old.picks, ...next.picks]) }));
+            setPage((n) => n + 1);
+          })
+          .catch(() => setRetry(true))
+          .finally(() => setMoreBusy(false));
+      },
+      { root: document.getElementById("admin-scroll"), rootMargin: "0px 0px 350px 0px" },
+    );
+    observer.observe(node);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [busy, moreBusy, retry, hasMore, buffered, page, limit, region, type, items.length]);
+  // A title can also be added from a different tab while this feed is open.
+  useEffect(() => {
+    let active = true;
+    function revisit() {
+      if (document.visibilityState !== "visible") return;
+      getLibraryIdentities()
+        .then((rows) => {
+          if (active) setExtraLibrary(rows);
+        })
+        .catch(() => {});
+    }
+    document.addEventListener("visibilitychange", revisit);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", revisit);
+    };
+  }, []);
   async function act(task: () => Promise<void>) {
     setBusy(true);
     try {
@@ -36,10 +104,11 @@ export function Picks({ initial }: { initial: Data }) {
       return;
     }
     setData(next);
+    setRetry(false);
     setPage(n);
     setLimit(12);
   }
-  const items = mixPicks(data.picks, region, type);
+
   return (
     <>
       <div className="rounded-2xl border bg-gradient-to-br from-[#1c332e] to-card p-5">
@@ -90,7 +159,12 @@ export function Picks({ initial }: { initial: Data }) {
             {["全部", "剧集", "电影"][i]}
           </Button>
         ))}
-        <Button size="sm" disabled={busy} className="ml-auto" onClick={() => act(() => refresh(page + 1))}>
+        <Button
+          size="sm"
+          disabled={busy || moreBusy}
+          className="ml-auto"
+          onClick={() => act(() => refresh(page + 1))}
+        >
           <Dices />
           {busy ? "处理中" : "换一批"}
         </Button>
@@ -98,10 +172,11 @@ export function Picks({ initial }: { initial: Data }) {
           <Button
             size="sm"
             variant="outline"
-            disabled={busy}
+            disabled={busy || moreBusy}
             onClick={() =>
               act(async () => {
                 await dismissSuggestion("reset");
+                setHiddenIds([]);
                 await refresh(page);
               })
             }
@@ -111,7 +186,7 @@ export function Picks({ initial }: { initial: Data }) {
         )}
       </div>
       {!!data.failed && <p className="text-xs text-amber-300">部分 TMDB 推荐暂不可用，可稍后换一批。</p>}
-      {!items.length && (
+      {!items.length && !hasMore && (
         <p className="py-12 text-center text-muted-foreground">
           {!data.count
             ? "先记录几部看过的影视，推荐会随进度和个人评分更新。"
@@ -129,6 +204,7 @@ export function Picks({ initial }: { initial: Data }) {
             }));
           return (
             <article
+              data-tmdb={item.tmdbId}
               data-country={item.country ?? ""}
               data-type={item.mediaType}
               key={id}
@@ -145,11 +221,12 @@ export function Picks({ initial }: { initial: Data }) {
                 <button
                   aria-label={"不感兴趣 " + item.title}
                   title="不感兴趣"
-                  disabled={busy}
+                  disabled={busy || moreBusy}
                   className="absolute top-2 right-2 rounded-full bg-black/70 p-2"
                   onClick={() =>
                     act(async () => {
                       await dismissSuggestion(id);
+                      setHiddenIds((prev) => [...prev, id]);
                       remove(true);
                     })
                   }
@@ -187,11 +264,12 @@ export function Picks({ initial }: { initial: Data }) {
                   size="sm"
                   variant="secondary"
                   className="mt-auto"
-                  disabled={busy}
+                  disabled={busy || moreBusy}
                   onClick={() =>
                     act(async () => {
                       const result = await importMediaByTmdbId(item.tmdbId, item.mediaType);
                       if (result.error) {
+                        if (result.id) remove(false);
                         toast.error(result.error);
                         return;
                       }
@@ -209,11 +287,21 @@ export function Picks({ initial }: { initial: Data }) {
           );
         })}
       </div>
-      {limit < items.length && (
-        <Button variant="outline" onClick={() => setLimit(limit + 12)}>
-          更多推荐
-        </Button>
-      )}
+      <div
+        ref={sentinel}
+        role="status"
+        className="flex min-h-12 items-center justify-center text-sm text-muted-foreground"
+      >
+        {retry ? (
+          <Button variant="outline" onClick={() => setRetry(false)}>
+            加载失败，点击重试
+          </Button>
+        ) : moreBusy ? (
+          "正在查找下一批…"
+        ) : !hasMore && items.length > 0 ? (
+          "已经看完本轮推荐"
+        ) : null}
+      </div>
     </>
   );
 }

@@ -136,7 +136,7 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
       const result = await response.json();
       update({ score: String(result.rating ?? previous.score), votes: String(result.votes ?? previous.votes),
         checkedAt: new Date().toISOString() });
-      if (result.rating == null) toast.info("该条目暂无评分");
+      if (result.rating == null) toast.info(previous.score ? "暂未返回新评分，保留已有评分" : "豆瓣暂未开分，保存后记录本次查询");
       else toast.success("已获取豆瓣评分，保存后生效");
     } catch { toast.error("豆瓣请求失败，请稍后重试"); }
     finally { setLooking(null); }
@@ -164,6 +164,9 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
     }
     const normalized = normalizeDoubanUrl(main.url);
     if (main.url.trim() !== (item.doubanUrl ?? "")) changes.doubanUrl = normalized;
+    if (normalized && main.checkedAt && main.checkedAt !== item.doubanUpdatedAt) {
+      changes.checkedDoubanUrl = normalized;
+    }
     if (main.score !== String(item.doubanRating ?? "") || changes.doubanUrl !== undefined) changes.doubanRating = main.score ? Number(main.score) : null;
     if (main.votes !== String(item.doubanVotes ?? "") || changes.doubanUrl !== undefined) changes.doubanVotes = main.votes ? Number(main.votes) : null;
     const bindings: DoubanSeasons = { whole, entries: [] };
@@ -245,6 +248,7 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
         <div className="space-y-3 border-t pt-4">
           <div className="flex items-center justify-between gap-3">
             <label htmlFor="doubanUrl">豆瓣条目</label>
+            {url && !score && <span className="text-xs text-muted-foreground">{draft.checkedAt ? "已查询 · 暂未开分" : "已绑定 · 评分待查询"}</span>}
             <a href={normalizeDoubanUrl(url) || getDoubanSearchUrl(item.title)} target="_blank" rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs text-douban hover:underline">
               {normalizeDoubanUrl(url) ? "核对条目" : "去豆瓣搜索"}<ExternalLink size={12} />

@@ -14,6 +14,7 @@ const editSchema = z.object({
   notes: z.string().nullable().optional(),
   playUrl: z.string().trim().refine(value => !/^(?:javascript|data|vbscript):/i.test(value)).nullable().optional(),
   seasons: seasonSchema.optional(),
+  checkedDoubanUrl: z.string().url().optional(),
   doubanUrl: z.string().trim().refine(value => !!normalizeDoubanUrl(value)).nullable().optional(),
   doubanRating: z.number().min(0).max(10).nullable().optional(),
   doubanVotes: z.number().int().nonnegative().nullable().optional(),
@@ -31,7 +32,7 @@ export type MediaChanges = z.infer<typeof editSchema>;
 export async function changeMedia(id: number, input: MediaChanges) {
   const parsed = editSchema.safeParse(input);
   if (!parsed.success || !Number.isSafeInteger(id) || id < 1) return { error: "请检查评分、进度和链接格式" };
-  const { tv, seasons: bindings, watched, tagIds, newTags, status, ...fields } = parsed.data;
+  const { tv, seasons: bindings, checkedDoubanUrl, watched, tagIds, newTags, status, ...fields } = parsed.data;
   await ensureMigrated();
   const [row] = await db.select({ item: mediaItems, series: tvProgress, film: movieProgress })
     .from(mediaItems)
@@ -113,6 +114,9 @@ export async function changeMedia(id: number, input: MediaChanges) {
   }
 
   const doubanUrl = fields.doubanUrl === undefined ? item.doubanUrl : normalizeDoubanUrl(fields.doubanUrl);
+  if (checkedDoubanUrl && (!doubanUrl || normalizeDoubanUrl(checkedDoubanUrl)!==doubanUrl)) {
+    return {error:"豆瓣条目已变更，请重新获取评分"};
+  }
   const next = bindings ?? readDoubanSeasons(item.doubanSeasons);
   if (bindings) {
     const valid = readSeasons(series?.seasonDetails ?? null).map(s => s.season_number);
@@ -131,12 +135,12 @@ export async function changeMedia(id: number, input: MediaChanges) {
       fields.doubanVotes ??= null;
     }
   }
-  const changedDouban = doubanUrl !== item.doubanUrl ||
+  const changedDouban = !!checkedDoubanUrl || doubanUrl !== item.doubanUrl ||
     (fields.doubanRating !== undefined && fields.doubanRating !== item.doubanRating) ||
     (fields.doubanVotes !== undefined && fields.doubanVotes !== item.doubanVotes);
   const changedSeasons = doubanSeasons !== item.doubanSeasons;
   if (changedDouban || changedSeasons) log("media_edited", "更新了豆瓣信息", { doubanUrl });
-  if (!changedSeasons && !writes.length && !history.length && !Object.entries(fields).some(([key, value]) => value !== item[key as keyof typeof item])) {
+  if (!changedDouban && !changedSeasons && !writes.length && !history.length && !Object.entries(fields).some(([key, value]) => value !== item[key as keyof typeof item])) {
     return { changed: false };
   }
   const metadataOnly = !writes.length && !history.length && Object.keys(fields).every(k => k.startsWith("douban"));
@@ -148,7 +152,7 @@ export async function changeMedia(id: number, input: MediaChanges) {
       ...fields,
       ...(changedSeasons ? { doubanSeasons } : {}),
       ...(nextStatus !== item.status ? { status: nextStatus } : {}),
-      ...(changedDouban ? { doubanUpdatedAt: fields.doubanRating != null ? new Date().toISOString() : null } : {}),
+      ...(changedDouban ? { doubanUpdatedAt: doubanUrl && (checkedDoubanUrl || fields.doubanRating || fields.doubanVotes) ? new Date().toISOString() : null } : {}),
       // A metadata-only change must not move the item in the watch list.
       ...(metadataOnly ? {} : { updatedAt: now }),
     }).where(and(eq(mediaItems.id, id), eq(mediaItems.tmdbId, item.tmdbId))),
