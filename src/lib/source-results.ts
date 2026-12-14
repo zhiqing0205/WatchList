@@ -26,6 +26,7 @@ const link = z.object({
   url: z.string().nullish(),
   password: z.string().nullish(),
   type: z.string().nullish(),
+  source: z.string().nullish().catch(null),
 });
 const pan = z.object({
   merged_by_type: z.record(z.string(), z.array(link).nullish()).nullish(),
@@ -74,7 +75,7 @@ export function titles(source: SourceName, value: unknown) {
   return merged.length ? merged : (results ?? []).map((i) => i.title || i.content || "").filter(Boolean);
 }
 
-export type SourceHit = { title: string; detail: string; url: string | null; password?: string };
+export type SourceHit = { title: string; detail: string; url: string | null; password?: string; channel?: string };
 const drives: Record<string, string> = {
   "pan.quark.cn": "夸克",
   "pan.baidu.com": "百度网盘",
@@ -101,6 +102,31 @@ const drives: Record<string, string> = {
   "1drv.ms": "OneDrive",
   "share.weiyun.com": "微云",
 };
+const driveNames = new Map(
+  Object.entries({
+    quark: "夸克",
+    baidu: "百度网盘",
+    aliyun: "阿里云盘",
+    ali: "阿里云盘",
+    alipan: "阿里云盘",
+    "115": "115",
+    "123": "123 云盘",
+    "123pan": "123 云盘",
+    tianyi: "天翼云盘",
+    xunlei: "迅雷",
+    uc: "UC 网盘",
+    mobile: "移动云盘",
+    magnet: "磁力",
+    guangya: "光鸭云盘",
+    others: "其他",
+  }),
+);
+
+function channelName(source?: string | null) {
+  const value = source?.trim().match(/^(plugin|tg|channel|telegram):([@a-z0-9_.\-\u4e00-\u9fa5]{1,64})$/i);
+  return value ? (value[1].toLowerCase() === "plugin" ? "插件 · " : "频道 · ") + value[2] : undefined;
+}
+
 function sharedLink(raw?: string | null) {
   if (!raw || raw.length > 2048) return null;
   try {
@@ -156,7 +182,8 @@ export function searchHits(source: SourceName, value: unknown): SourceHit[] {
     if (found.has(key)) return;
     found.set(key, {
       title: title || "查看分享",
-      detail: share?.site || text(type),
+      detail: share?.site || driveNames.get(type.toLowerCase()) || "其他",
+      ...(channelName(i.source) ? { channel: channelName(i.source) } : {}),
       url: share?.url ?? null,
       password: share && i.password && /^[a-z0-9_-]{1,16}$/i.test(i.password) ? i.password : undefined,
     });

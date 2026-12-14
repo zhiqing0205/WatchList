@@ -33,12 +33,12 @@ export function PublicHeader() {
 
   return (
     <header className={`sticky top-0 z-50 transition-colors duration-300 ${overlay ? "-mb-16 md:-mb-20" : ""} ${scrolled || searching || !overlay ? "bg-background/90 shadow-sm backdrop-blur-xl" : "bg-gradient-to-b from-black/60 to-transparent"}`}>
-      <div className="cinema-wrap flex h-16 items-center gap-4 sm:gap-7 md:h-20 lg:gap-12">
+      <div className="cinema-wrap flex h-16 items-center gap-3 min-[375px]:gap-4 sm:gap-7 md:h-20 lg:gap-12">
         <Link href="/" onClick={() => setSearching(false)} className="flex shrink-0 items-center gap-2.5" aria-label="追剧清单首页">
-          <AppIcon className="size-7 text-primary md:size-8" />
+          <AppIcon className="size-7 shrink-0 text-primary md:size-9" />
           <span className="hidden text-xl font-bold tracking-wider text-white sm:inline">追剧清单</span>
         </Link>
-        <nav className="flex flex-1 items-center gap-4 text-sm font-medium whitespace-nowrap sm:gap-7 md:gap-9 md:text-[15px]" aria-label="片库分类">
+        <nav className="flex flex-1 items-center gap-2 min-[375px]:gap-4 text-sm font-medium whitespace-nowrap sm:gap-7 md:gap-9 md:text-[15px]" aria-label="片库分类">
           {items.map(({ label, href }) => (
             <Link key={href} href={href} onClick={() => setSearching(false)}
               aria-current={current === href ? "page" : undefined}

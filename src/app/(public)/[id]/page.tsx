@@ -105,10 +105,11 @@ async function CastSectionLoader({
 const comments = unstable_cache(
   async (subject: string, type: "tv" | "movie") => {
     const config = await configValues(["douban_proxy_url"]);
-    return loadPopularComments(subject, type, config.douban_proxy_url).catch(() => []);
+    // Reject transient failures so a temporary outage cannot replace a good cache entry.
+    return loadPopularComments(subject, type, config.douban_proxy_url);
   },
-  ["film-short-reviews-v1"],
-  { revalidate: 6 * 3600 },
+  ["film-short-reviews-v2"],
+  { revalidate: 3600 },
 );
 async function Reviews({ mediaType, tmdbId, url, scope }: Film & { url: string | null; scope: string }) {
   const subject = url && extractDoubanId(url);
@@ -185,8 +186,18 @@ export default async function MediaDetailPage({ params }: Props) {
         <div className="cinema-detail-light pointer-events-none absolute inset-0 -z-10" />
         <div className="cinema-wrap pt-[5.25rem] pb-6 md:pt-28 md:pb-9">
           <BackToCatalog id={item.id} />
+          <div className="review-space flex flex-col justify-center py-3">
+            <Suspense fallback={null}>
+              <Reviews
+                mediaType={item.mediaType}
+                tmdbId={item.tmdbId}
+                url={showDoubanRating ? item.doubanUrl : null}
+                scope={scope}
+              />
+            </Suspense>
+          </div>
           <div
-            className={`grid items-end gap-x-5 gap-y-5 md:gap-x-8 md:pt-20 lg:pt-28 ${item.posterPath ? "grid-cols-[82px_minmax(0,1fr)] md:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[210px_minmax(0,1fr)]" : "grid-cols-1"} ${backdrop ? "pt-36" : "pt-10"}`}
+            className={`grid items-end gap-x-5 gap-y-5 md:gap-x-8 ${item.posterPath ? "grid-cols-[82px_minmax(0,1fr)] md:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[210px_minmax(0,1fr)]" : "grid-cols-1"}`}
           >
             {item.posterPath && (
               <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-white/5 shadow-2xl ring-1 ring-white/20 md:row-span-2 md:rounded-xl">
@@ -304,14 +315,6 @@ export default async function MediaDetailPage({ params }: Props) {
         </div>
       </section>
 
-      <Suspense fallback={null}>
-        <Reviews
-          mediaType={item.mediaType}
-          tmdbId={item.tmdbId}
-          url={showDoubanRating ? item.doubanUrl : null}
-          scope={scope}
-        />
-      </Suspense>
       <div className="cinema-wrap grid gap-6 lg:grid-cols-12">
         <div className="space-y-6 empty:hidden lg:col-span-8">
           {/* Creator Note card */}

@@ -38,6 +38,8 @@ export function ResourceSearch({ title, iconOnly, className }: Props) {
 function SearchBox({ initial }: { initial: string }) {
   const [draft, setDraft] = useState(initial);
   const [query, setQuery] = useState({ title: initial });
+  const [drive, setDrive] = useState("");
+  const [channel, setChannel] = useState("");
   const [filter, setFilter] = useState("");
   const [tab, setTab] = useState<SourceName | null>(null);
   const [limit, setLimit] = useState(20);
@@ -70,19 +72,28 @@ function SearchBox({ initial }: { initial: string }) {
     list.current?.scrollTo({ top: 0 });
   }
   const shown = tab ? [tab] : providers;
-  const hits = shown
+  const filtered = shown
     .flatMap((source) => (results[source]?.hits || []).map((r) => ({ ...r, source })))
     .filter((r) => (r.title + " " + r.detail).toLowerCase().includes(filter.trim().toLowerCase()));
+  const pan = filtered.filter((r) => r.source === "pansou");
+  const groups = (values: string[]) => {
+    const entries = new Map<string, number>();
+    for (const name of values) if (name) entries.set(name, (entries.get(name) ?? 0) + 1);
+    return [...entries].sort((a, b) => b[1] - a[1]);
+  };
+  const drives = groups(pan.map((r) => r.detail));
+  const channels = groups(pan.filter((r) => !drive || r.detail === drive).map((r) => r.channel || ""));
+  const hits = filtered.filter((r) => (!drive || r.detail === drive) && (!channel || r.channel === channel));
   const loading = shown.filter((s) => !results[s]);
   return (
     <DialogContent
-      className="admin-theme flex h-[min(84dvh,740px)] flex-col gap-3 overflow-hidden rounded-2xl bg-card p-4 sm:max-w-2xl sm:p-6"
+      className="admin-theme flex h-[min(90dvh,780px)] flex-col gap-3 overflow-hidden rounded-2xl bg-card p-4 sm:max-w-3xl sm:p-6"
       onOpenAutoFocus={(e) => e.preventDefault()}
     >
       <div>
         <DialogTitle className="text-lg">搜资源</DialogTitle>
         <DialogDescription className="mt-1 text-xs">
-          实时查询 M-Team 和 PanSou，结果仅本次可见。打开外部页面可能需要登录。
+          实时查询 M-Team 和 PanSou，关闭后不保留结果。
         </DialogDescription>
       </div>
       <form
@@ -92,6 +103,8 @@ function SearchBox({ initial }: { initial: string }) {
           if (!draft.trim()) return;
           setResults({});
           setFilter("");
+          setDrive("");
+          setChannel("");
           reset();
           setQuery({ title: draft.trim() });
         }}
@@ -121,6 +134,8 @@ function SearchBox({ initial }: { initial: string }) {
             aria-pressed={s === tab}
             onClick={() => {
               setTab(s);
+              setDrive("");
+              setChannel("");
               reset();
             }}
           >
@@ -135,10 +150,68 @@ function SearchBox({ initial }: { initial: string }) {
         value={filter}
         onChange={(e) => {
           setFilter(e.target.value);
+          setDrive("");
+          setChannel("");
           reset();
         }}
       />
-      <div key={query.title} ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t">
+      {tab !== "mteam" && drives.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-2 border-t pt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">PanSou 网盘</span>
+            {channels.length > 0 && (
+              <select
+                aria-label="频道或插件"
+                value={channel}
+                className="h-7 min-w-0 max-w-[52%] truncate rounded-md border bg-card px-1.5 text-xs text-foreground"
+                onChange={(e) => {
+                  setTab("pansou");
+                  setChannel(e.target.value);
+                  reset();
+                }}
+              >
+                <option value="">所有频道及插件</option>
+                {channels.map(([name, count]) => (
+                  <option value={name} key={name}>
+                    {name} · {count}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="ml-auto text-xs tabular-nums text-muted-foreground" aria-live="polite">
+              {hits.length} 条
+            </span>
+          </div>
+          <div
+            aria-label="按网盘筛选"
+            role="group"
+            className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto overscroll-contain pr-1"
+          >
+            {([["", pan.length], ...drives] as [string, number][]).map(([name, count]) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={tab === "pansou" && drive === name}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-secondary/35 px-2.5 py-1.5 text-xs hover:border-primary/60 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                onClick={() => {
+                  setTab("pansou");
+                  setDrive(name);
+                  setChannel("");
+                  reset();
+                }}
+              >
+                {name || "全部网盘"}
+                <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div
+        key={query.title}
+        ref={list}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t pr-1"
+      >
         {shown.map((s) => {
           const value = results[s];
           if (!value)
@@ -167,9 +240,14 @@ function SearchBox({ initial }: { initial: string }) {
         {hits.slice(0, limit).map((item, i) => (
           <article key={i} className="flex items-start gap-3 border-b py-3 text-sm">
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-xs text-primary">{labels[item.source]}</p>
+              <p className="flex flex-wrap items-center gap-2 text-xs text-primary">
+                {item.source === "mteam" ? "M-Team" : item.detail}
+                {item.channel && <span className="text-muted-foreground">{item.channel}</span>}
+              </p>
               <p className="leading-5 break-words [overflow-wrap:anywhere]">{item.title}</p>
-              <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p>
+              {item.source === "mteam" && (
+                <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p>
+              )}
               {item.password && (
                 <button
                   className="inline-flex items-center gap-1 text-xs text-primary"

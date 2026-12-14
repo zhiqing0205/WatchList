@@ -46,3 +46,14 @@ test("PanSou deduplicates share links, limits fields and rejects unsafe URLs",()
   assert.deepEqual(searchHits("pansou",{total:0}),[]);
   assert.throws(()=>searchHits("pansou",{code:403,message:"secret"}),e=>!e.message.includes("secret"));
 });
+
+test("PanSou groups links by host, accepts channel labels and hides untrusted source metadata",()=>{
+  const items=[
+   {note:"Ep 1",url:"https://pan.baidu.com/s/one",source:"plugin:sample"},
+   {note:"Ep 2",url:"https://pan.quark.cn/s/two",source:"tg:films"},
+   {note:"Ep 3",source:"https://some.example/private"},
+  ];
+  const hits=searchHits("pansou",{merged_by_type:{others:items}});
+  assert.deepEqual(hits.map(i=>i.detail),["百度网盘","夸克","其他"]);
+  assert.deepEqual(hits.map(i=>i.channel),["插件 · sample","频道 · films",undefined]);
+});

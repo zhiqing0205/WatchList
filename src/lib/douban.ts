@@ -247,6 +247,8 @@ export async function loadPopularComments(subject: string, type: "tv" | "movie",
     headers: { Referer: "https://m.douban.com/", Accept: "application/json" },
     signal: AbortSignal.timeout(4500), cache: "no-store", redirect: "error",
   });
-  if (!response.ok) return [];
-  return doubanComments(await response.json(), subject);
+  if (!response.ok) throw new DoubanUnavailable();
+  const data = await response.json();
+  if (!Array.isArray(data?.interests)) throw new DoubanUnavailable();
+  return doubanComments(data, subject);
 }

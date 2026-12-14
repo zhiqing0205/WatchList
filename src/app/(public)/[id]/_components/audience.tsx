@@ -13,7 +13,7 @@ function Note({ review: r, repeat = false }: { review: Review; repeat?: boolean 
       target="_blank"
       rel="noreferrer"
       tabIndex={repeat ? -1 : undefined}
-      className="review-note inline-flex shrink-0 items-center gap-3 rounded-full border border-white/10 bg-[#292823] px-4 py-2.5 text-sm leading-6 text-[#f3eee4] hover:border-primary/60 focus-visible:outline"
+      className="review-note inline-flex shrink-0 items-center gap-3 rounded-full border border-white/15 bg-black/55 px-3.5 py-1.5 text-[13px] leading-5 backdrop-blur-sm text-[#f3eee4] hover:border-primary/60 focus-visible:outline"
     >
       <span>{r.excerpt}</span>
       {r.author && <span className="text-xs text-white/55">{r.author}</span>}
@@ -63,23 +63,24 @@ export function Audience({ reviews, scope }: { reviews: Review[]; scope: string 
     } catch {}
   }
   const source = reviews[0].votes === null ? "TMDB 影评摘录" : "豆瓣高赞短评";
-  const count = reviews.length >= 9 ? 3 : reviews.length >= 5 ? 2 : 1;
+  const count = reviews.length >= 6 ? 2 : 1;
   const lanes = Array.from({ length: count }, (_, i) => reviews.filter((_, j) => j % count === i));
   const controls =
-    "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-white/70 hover:bg-white/10 hover:text-white";
+    "inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-xs text-white/85 hover:bg-white/10 hover:text-white";
   return (
     <section
       ref={section}
       aria-label="观众短评"
-      className="cinema-wrap mb-7 border-y border-white/10 py-4 md:mb-9"
+      data-closed={mode === "off" ? "" : undefined}
+      className="min-w-0 text-white drop-shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="inline-flex items-center gap-2 font-medium">
+        <h2 className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90 md:text-sm">
           <MessageSquareText size={17} className="text-primary" />
           {source}
           {scope && <span className="text-xs text-white/55">{scope}</span>}
         </h2>
-        <div className="flex items-center">
+        <div className="flex items-center rounded-full bg-black/40 px-1 backdrop-blur-sm">
           {mode === "moving" && (
             <button className={controls} onClick={() => setPaused((v) => !v)}>
               {paused ? <Play size={14} /> : <Pause size={14} />}
@@ -101,7 +102,7 @@ export function Audience({ reviews, scope }: { reviews: Review[]; scope: string 
         </div>
       </div>
       {mode === "moving" && (
-        <div data-danmaku className="review-strip mt-3 space-y-2 overflow-hidden">
+        <div data-danmaku className="review-strip mt-1.5 space-y-1.5 overflow-hidden">
           {lanes.map((lane, k) => (
             <div
               key={k}
@@ -128,7 +129,7 @@ export function Audience({ reviews, scope }: { reviews: Review[]; scope: string 
         </div>
       )}
       {mode === "list" && (
-        <div className="mt-3 grid max-h-80 gap-3 overflow-y-auto md:grid-cols-2">
+        <div className="mt-2 grid max-h-40 gap-2 overflow-y-auto md:grid-cols-2">
           {reviews.map((r) => (
             <Note key={r.link} review={r} />
           ))}
