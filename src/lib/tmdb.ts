@@ -20,6 +20,9 @@ export interface TmdbSearchResult {
   first_air_date?: string;
   vote_average: number;
   genre_ids: number[];
+  origin_country?: string[];
+  original_language?: string;
+  adult?: boolean;
   media_type?: string;
 }
 
@@ -126,6 +129,23 @@ export async function searchMedia(
 ): Promise<TmdbSearchResponse> {
   return tmdbFetch<TmdbSearchResponse>(`/search/${type}`, {
     query,
+    page: String(page),
+  });
+}
+
+export async function discoverInCountry(
+  type: "movie" | "tv", country: string, genres: number[], page: number,
+) {
+  const dateField = type === "tv" ? "first_air_date" : "primary_release_date";
+  const today = new Date().toISOString().slice(0, 10);
+  return tmdbFetch<TmdbSearchResponse>(`/discover/${type}`, {
+    with_origin_country: country,
+    ...(genres.length ? {with_genres: genres.join("|")} : {}),
+    [dateField + ".gte"]: String(Number(today.slice(0, 4)) - 12) + "-01-01",
+    [dateField + ".lte"]: today,
+    include_adult: "false",
+    "vote_count.gte": "3",
+    sort_by: "popularity.desc",
     page: String(page),
   });
 }

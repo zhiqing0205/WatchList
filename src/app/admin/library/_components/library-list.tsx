@@ -1,5 +1,6 @@
 "use client";
 
+import { ResourceSearch } from "@/components/resource-search";
 import { useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -268,6 +269,7 @@ function LibraryEntry({ item, checked, tags, onSelect, onEdit, onRating, onTag }
             })}>
             {pending ? <Loader2 size={15} className="animate-spin" /> : pinned ? <PinOff size={15} /> : <Pin size={15} />}
           </button>
+          <ResourceSearch title={item.title} iconOnly className="size-8 border-none bg-transparent text-muted-foreground" />
           <button type="button" className={iconStyle} title="编辑" aria-label={`编辑${item.title}`} onClick={onEdit}><Pencil size={15} /></button>
           <DeleteMediaButton id={item.id} title={item.title} />
         </div>

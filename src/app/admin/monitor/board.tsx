@@ -1,5 +1,6 @@
 "use client";
 
+import { ResourceSearch } from "@/components/resource-search";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -193,6 +194,7 @@ export function MonitorBoard({ initial, sources }: { initial: MonitorRow[]; sour
                 <p className="text-xs text-amber-300">{errors.join("、")} 暂不可用，已有结果保留</p>
               )}
               <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-3">
+                <ResourceSearch title={r.title} />
                 {r.unread && r.enabled && (
                   <Button
                     disabled={!!busy}

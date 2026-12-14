@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { ResourceSearch } from "@/components/resource-search";
 import { getMediaItem, publicRatingHistory } from "@/lib/catalog";
 import { cache, Suspense } from "react";
 import Image from "next/image";
@@ -231,7 +232,7 @@ export default async function MediaDetailPage({ params }: Props) {
             <div className="col-span-full max-w-[630px] space-y-4 self-start md:col-span-1">
               <p className="text-sm leading-relaxed text-white/70">{metadata}</p>
               {item.overview && <p className="text-sm leading-7 text-white/85 md:text-[15px]">{item.overview}</p>}
-              {(item.playUrl || (showDoubanRating && item.doubanUrl)) && (
+              {(isLoggedIn || item.playUrl || (showDoubanRating && item.doubanUrl)) && (
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   {item.playUrl && (
                     <a
@@ -244,6 +245,7 @@ export default async function MediaDetailPage({ params }: Props) {
                       立即播放
                     </a>
                   )}
+                  {isLoggedIn && <ResourceSearch title={item.title} className="h-11 rounded-full border-white/25 bg-black/20 px-5 text-sm text-white hover:bg-white/10" />}
                   {showDoubanRating && item.doubanUrl && (
                     <a
                       href={item.doubanUrl}

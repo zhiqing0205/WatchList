@@ -1,17 +1,20 @@
 "use client";
 
+import { ResourceSearch } from "@/components/resource-search";
 import { useState } from "react";
 import Image from "next/image";
 import { Dices, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { getImageUrl } from "@/lib/tmdb";
+import { mixPicks, type RegionFilter } from "@/lib/recommend";
+import { getImageUrl, getCountryName } from "@/lib/tmdb";
 import { dismissSuggestion, getSuggestions } from "../_actions/discover";
 import { importMediaByTmdbId } from "../_actions/media";
 
 type Data = Awaited<ReturnType<typeof getSuggestions>>;
 export function Picks({ initial }: { initial: Data }) {
   const [data, setData] = useState(initial);
+  const [region, setRegion] = useState<RegionFilter>("taste");
   const [type, setType] = useState("");
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
@@ -36,10 +39,11 @@ export function Picks({ initial }: { initial: Data }) {
     setPage(n);
     setLimit(12);
   }
-  const items = data.picks.filter((r) => !type || r.mediaType === type);
+  const items = mixPicks(data.picks, region, type);
   return (
     <>
       <div className="rounded-2xl border bg-gradient-to-br from-[#1c332e] to-card p-5">
+        <p className="mb-1 font-semibold">国产优先 · 精选日韩</p>
         <p className="text-sm">参考 {data.count} 部观影记录 · 已过滤片库和不感兴趣的作品</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {data.top.map((g) => (
@@ -48,6 +52,29 @@ export function Picks({ initial }: { initial: Data }) {
             </span>
           ))}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5" aria-label="推荐地区">
+        {(
+          [
+            ["taste", "按偏好"],
+            ["china", "国产及港澳台"],
+            ["jk", "日韩"],
+            ["other", "其他地区"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            size="sm"
+            key={value}
+            variant={value === region ? "secondary" : "ghost"}
+            aria-pressed={value === region}
+            onClick={() => {
+              setRegion(value);
+              setLimit(12);
+            }}
+          >
+            {label}
+          </Button>
+        ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {["", "tv", "movie"].map((t, i) => (
@@ -101,7 +128,12 @@ export function Picks({ initial }: { initial: Data }) {
               picks: old.picks.filter((r) => r.tmdbId !== item.tmdbId || r.mediaType !== item.mediaType),
             }));
           return (
-            <article key={id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card">
+            <article
+              data-country={item.country ?? ""}
+              data-type={item.mediaType}
+              key={id}
+              className="flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card"
+            >
               <div className="relative aspect-[3/4]">
                 <Image
                   src={getImageUrl(item.poster, "w780")}
@@ -140,7 +172,9 @@ export function Picks({ initial }: { initial: Data }) {
                   {item.title} ↗
                 </a>
                 <p className="text-xs text-muted-foreground">
-                  {item.year} · {item.mediaType === "movie" ? "电影" : "剧集"}
+                  {[item.year, getCountryName(item.country), item.mediaType === "movie" ? "电影" : "剧集"]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
                 <p className="text-xs leading-5 text-primary/85">{item.reason}</p>
                 {item.overview && (
@@ -169,6 +203,7 @@ export function Picks({ initial }: { initial: Data }) {
                   <Plus />
                   加入片库
                 </Button>
+                <ResourceSearch title={item.title} />
               </div>
             </article>
           );

@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useShelf } from "@/components/use-shelf";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -7,15 +8,36 @@ import { getImageUrl } from "@/lib/tmdb";
 
 export function Stills({ paths, title }: { paths: string[]; title: string }) {
   const [index, setIndex] = useState<number | null>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const { edges, move } = useShelf(track, true, paths);
   const n = index ?? 0;
   const change = (step: number) => setIndex((n + step + paths.length) % paths.length);
   return (
     <section aria-label="剧照" className="space-y-4">
-      <div className="flex items-baseline gap-3">
+      <div className="flex items-center gap-3">
         <h2 className="text-lg font-semibold">剧照</h2>
         <span className="text-xs text-white/50">TMDB · {paths.length} 张</span>
+        {!(edges.first && edges.last) && (
+          <div className="ml-auto flex gap-2">
+            {([-1, 1] as const).map((step) => (
+              <button
+                type="button"
+                key={step}
+                aria-label={step < 0 ? "上一组剧照" : "下一组剧照"}
+                disabled={step < 0 ? edges.first : edges.last}
+                className="grid size-9 place-items-center rounded-full border border-white/20 text-white/85 transition-colors enabled:hover:border-primary enabled:hover:text-primary disabled:opacity-30"
+                onClick={() => move(step)}
+              >
+                {step < 0 ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="cinema-scroll grid grid-flow-col auto-cols-[72%] gap-3 overflow-x-auto sm:auto-cols-[45%] lg:auto-cols-[40%]">
+      <div
+        ref={track}
+        className="cinema-scroll grid grid-flow-col auto-cols-[72%] gap-3 overflow-x-auto sm:auto-cols-[45%] lg:auto-cols-[40%]"
+      >
         {paths.map((path, i) => (
           <button
             type="button"

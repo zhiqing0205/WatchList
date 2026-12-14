@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { uniqueSeasonMatch, assessSeason } from "../src/lib/douban-match.ts";
-import { preferences, recommend } from "../src/lib/recommend.ts";
+import { candidateCountry, mixPicks, preferences, recommend } from "../src/lib/recommend.ts";
 import { broadcast, releaseHints, monitorKey } from "../src/lib/airing.ts";
 
 test("require the exact season, year, episode count and an unambiguous name", () => {
@@ -80,4 +80,28 @@ test("numbered subtitle requires both the right installment and subtitle", () =>
   const candidate={id:"1234567",type:"tv",year:"2023",episodes:10,title:"最佳利益2：决战利益"};
   assert.equal(assessSeason(target,candidate).exact,true);
   assert.equal(assessSeason(target,{...candidate,title:"最佳利益3：最终利益"}).exact,false);
+});
+
+test("preferred region mix remains domestic-first for all titles, TV and movies",()=>{
+  const pool=["movie","tv"].flatMap(mediaType=>["US","KR","CN","JP","TW"].flatMap(country=>
+    Array.from({length:12},(_,i)=>({country,mediaType,i}))));
+  for(const type of ["","tv","movie"]){
+    const mixed=mixPicks(pool,"taste",type);
+    assert.equal(new Set(mixed).size,mixed.length);
+    assert.ok(mixed.every(item=>item.country!=="US"&&(!type||item.mediaType===type)));
+    const batch=mixed.slice(0,12);
+    assert.equal(batch.filter(r=>["TW","CN"].includes(r.country)).length,10);
+    assert.equal(batch.filter(r=>r.country==="JP").length,1);
+    assert.equal(batch.filter(r=>r.country==="KR").length,1);
+  }
+  assert.ok(mixPicks(pool,"jk","").every(item=>["JP","KR"].includes(item.country)));
+  assert.ok(mixPicks(pool,"other","").every(item=>item.country==="US"));
+  assert.equal(mixPicks([{country:"CN"}],"taste","").length,1);
+  assert.equal(mixPicks([{country:"KR"}],"taste","").length,1);
+  assert.equal(mixPicks([],"taste","").length,0);
+});
+test("known origin overrides language and the regional discovery query fills missing movie origins",()=>{
+  assert.equal(candidateCountry("US","CN","ja"),"US");
+  assert.equal(candidateCountry(undefined,"CN","zh"),"CN");
+  assert.equal(candidateCountry(undefined,undefined,"en"),undefined);
 });

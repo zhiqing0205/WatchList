@@ -4,7 +4,7 @@ import { lookup } from "node:dns/promises";
 import ipaddr from "ipaddr.js";
 import { z } from "zod";
 import { eq, and } from "drizzle-orm";
-import { SourceError, titles } from "./source-results";
+import { searchHits, SourceError, titles, type SourceName } from "./source-results";
 import { db } from "@/db";
 import { siteConfig } from "@/db/schema";
 import { configValues } from "./activity";
@@ -204,29 +204,34 @@ async function post(url: URL, headers: Record<string, string>, body: object): Pr
     req.end(JSON.stringify(body));
   });
 }
-export async function searchSource(source: "mteam" | "pansou", config: Secrets, title: string) {
+async function querySource(source: SourceName, config: Secrets, title: string) {
   if (source === "mteam") {
     if (!config.mteam) return null;
-    return titles(
-      source,
-      await post(
-        new URL("https://api.m-team.cc/api/torrent/search"),
-        { "x-api-key": config.mteam, Origin: "https://kp.m-team.cc" },
-        { mode: "normal", keyword: title, pageNumber: 1, pageSize: 30, categories: [] },
-      ),
+    return post(
+      new URL("https://api.m-team.cc/api/torrent/search"),
+      { "x-api-key": config.mteam, Origin: "https://kp.m-team.cc" },
+      { mode: "normal", keyword: title, pageNumber: 1, pageSize: 30, categories: [] },
     );
   }
   if (!config.url) return null;
-  return titles(
-    source,
-    await post(
-      panEndpoint(config.url),
-      config.token ? { Authorization: "Bearer " + config.token.replace(/^Bearer\s+/i, "").trim() } : {},
-      {
-        kw: title,
-        res: "merge",
-        src: "all",
-      },
-    ),
+  return post(
+    panEndpoint(config.url),
+    config.token ? { Authorization: "Bearer " + config.token.replace(/^Bearer\s+/i, "").trim() } : {},
+    {
+      kw: title,
+      res: "merge",
+      src: "all",
+    },
   );
+}
+
+export async function searchSource(source: SourceName, config: Secrets, title: string) {
+  const response = await querySource(source, config, title);
+  return response === null ? null : titles(source, response);
+}
+export async function lookupResources(source: SourceName, title: string) {
+  const config = await getSources();
+  if (config.locked) throw new SourceError("现有配置无法解密，请检查系统设置");
+  const response = await querySource(source, config, title);
+  return response === null ? null : searchHits(source, response);
 }

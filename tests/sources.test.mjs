@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { titles } from "../src/lib/source-results.ts";
+import { searchHits, titles } from "../src/lib/source-results.ts";
 
 test("PanSou accepts the public API envelope, bare responses and empty success", () => {
   const data = {
@@ -24,4 +24,25 @@ test("M-Team reads titles only and reports errors without relaying upstream secr
     () => titles("mteam", { code: 403, message: "secret", data }),
     (e) => !e.message.includes("secret"),
   );
+});
+
+test("M-Team links are derived only from a numeric ID and do not contain API credentials",()=>{
+  const data={data:[
+    {id:"123",name:"Series",smallDescr:"HD",size:2**30,status:{seeders:"23"},url:"secret",token:"secret"},
+    {id:"../",name:"Bad ID"}
+  ]};
+  const rows=searchHits("mteam",{code:0,data});
+  assert.deepEqual(rows[0],{title:"Series",detail:"1.00 GB · 23 做种 · HD",url:"https://kp.m-team.cc/detail/123"});
+  assert.equal(rows[1].url,null);
+});
+test("PanSou deduplicates share links, limits fields and rejects unsafe URLs",()=>{
+  const link={note:"First",url:"https://pan.quark.cn/s/sample",password:"Ab01",extra:"secret"};
+  const items=[link,link,...["javascript:void(0)","https://pan.quark.cn.example.org/s/a","https://user@pan.quark.cn/s/b"].map((url,i)=>({...link,note:"Ignored "+i,url}))];
+  const hits=searchHits("pansou",{code:200,data:{merged_by_type:{quark:items}}});
+  assert.equal(hits.length,4);
+  assert.deepEqual(hits[0],{title:"First",detail:"夸克",url:link.url,password:"Ab01"});
+  assert.ok(hits.slice(1).every(r=>r.url===null&&!r.password));
+  assert.equal(searchHits("pansou",{results:[{title:"A",links:[link]}]})[0].url,link.url);
+  assert.deepEqual(searchHits("pansou",{total:0}),[]);
+  assert.throws(()=>searchHits("pansou",{code:403,message:"secret"}),e=>!e.message.includes("secret"));
 });

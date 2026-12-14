@@ -3,8 +3,8 @@
 import { eq, sql } from "drizzle-orm";
 import { db, ensureMigrated } from "@/db";
 import { mediaItems as m, movieProgress, tvProgress, siteConfig } from "@/db/schema";
-import { preferences, recommend, type Suggestion } from "@/lib/recommend";
-import { relatedTitles } from "@/lib/tmdb";
+import { candidateCountry, preferences, recommend, type Suggestion } from "@/lib/recommend";
+import { discoverInCountry, relatedTitles } from "@/lib/tmdb";
 import { readGenres } from "@/lib/progress";
 import { requireAdmin } from "@/lib/admin";
 import { configValues } from "@/lib/activity";
@@ -75,16 +75,40 @@ export async function getSuggestions(page: number) {
   const batch = Math.max(0, Math.min(1000, Math.floor(page) || 0));
   const sources = (["tv", "movie"] as const).flatMap((type) => {
     const titles = seeds.filter((row) => row.mediaType === type);
-    return Array.from({ length: Math.min(4, titles.length) }, (_, i) => titles[(batch * 4 + i) % titles.length]);
+    if (!titles.length) return [];
+    const related = Array.from({ length: Math.min(2, titles.length) }, (_, i) => {
+      const seed = titles[(batch * 2 + i) % titles.length];
+      return {
+        mediaType: type,
+        title: seed.title,
+        country: undefined,
+        request: () => relatedTitles(type, seed.tmdbId),
+      };
+    });
+    const valid =
+      type === "tv"
+        ? [16, 35, 80, 99, 18, 10751, 9648, 10759, 10765, 10768, 10762, 10764, 10767]
+        : [28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37];
+    const topGenres = preferences(rows.filter((r) => r.mediaType === type)).top;
+    const ids = valid.filter((id) => topGenres.slice(0, 3).includes(genres[id]));
+    const regions = ["CN", "CN", batch % 2 ? "HK" : "TW", "KR", "JP"].map((country, i) => ({
+      mediaType: type,
+      title: "",
+      country,
+      request: () =>
+        discoverInCountry(type, country, ids, 1 + (country === "CN" ? (batch * 2 + i) % 16 : batch % 8)),
+    }));
+    return [...related, ...regions];
   });
   const hidden = await exclusions();
   const pool: Suggestion[] = [];
-  const results = await Promise.allSettled(sources.map((s) => relatedTitles(s.mediaType, s.tmdbId)));
+  const results = await Promise.allSettled(sources.map((s) => s.request()));
   results.forEach((result, i) => {
     if (result.status !== "fulfilled") return;
     const seed = sources[i];
     for (const [rank, r] of (result.value.results ?? []).entries()) {
-      if (r.media_type && r.media_type !== seed.mediaType) continue;
+      if (r.adult || !r.poster_path || (r.media_type && r.media_type !== seed.mediaType)) continue;
+      if (!seed.title && !r.genre_ids?.some((id) => top.includes(genres[id]))) continue;
       pool.push({
         tmdbId: r.id,
         mediaType: seed.mediaType,
@@ -94,7 +118,7 @@ export async function getSuggestions(page: number) {
         score: r.vote_average || 0,
         overview: (r.overview || "").slice(0, 140),
         rank,
-        country: "origin_country" in r && Array.isArray(r.origin_country) ? r.origin_country[0] : undefined,
+        country: candidateCountry(r.origin_country?.[0], seed.country, r.original_language),
         genres: (r.genre_ids || []).map((id) => genres[id]).filter(Boolean),
         from: seed.title,
       });
@@ -104,7 +128,7 @@ export async function getSuggestions(page: number) {
   return {
     count: seeds.length,
     top,
-    picks: picks.slice(0, 60),
+    picks,
     hidden: hidden.length,
     failed: results.filter((r) => r.status === "rejected").length,
   };

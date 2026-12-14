@@ -51,22 +51,77 @@ export type Suggestion = {
   from: string;
   rank: number;
 };
+
+export function regionGroup(country?: string) {
+  if (["CN", "TW", "HK", "MO"].includes(country || "")) return "china";
+  if (country === "KR" || country === "JP") return "jk";
+  return "other";
+}
+
+// TMDB movie recommendations often omit origin_country. A filtered discovery
+// query gives us a country. Language alone is only used as a regional clue.
+export function candidateCountry(country?: string, filter?: string, language?: string) {
+  if (country || filter) return country || filter;
+  return language === "ja" ? "JP" : language === "ko" ? "KR" : undefined;
+}
+
 export function recommend(rows: TasteItem[], pool: Suggestion[], hidden: string[]) {
   const profile = preferences(rows);
   const existing = new Set(rows.map((row) => row.tmdbId));
   const unique = new Map<string, Suggestion & { weight: number; reason: string }>();
   const excluded = new Set(hidden);
+  const maxAffinity = Math.max(1, ...profile.regions.values());
   for (const item of pool) {
     const key = item.mediaType + "-" + item.tmdbId;
     if (!item.title || existing.has(item.tmdbId) || excluded.has(key)) continue;
     const overlap = profile.top.filter((g) => item.genres.includes(g));
-    const region = item.country && (profile.regions.get(item.country) ?? 0) > 0;
+    const affinity = item.country ? (profile.regions.get(item.country) ?? 0) / maxAffinity : 0;
     const reason =
-      "看过《" + item.from + "》" + (overlap.length ? " · 常看" + overlap.slice(0, 2).join("、") : "");
-    const weight = item.score / 3 + 2 / (item.rank + 1) + overlap.length * 0.9 + (region ? 0.6 : 0);
+      [item.from ? "看过《" + item.from + "》" : "", overlap.length ? "常看" + overlap.slice(0, 2).join("、") : ""]
+        .filter(Boolean)
+        .join(" · ") || "同地区热门作品";
+    const weight =
+      Math.min(item.score, 9) / 3 +
+      2 / (item.rank + 1) +
+      1.5 * affinity +
+      overlap.reduce((sum, g) => sum + 1.4 - profile.top.indexOf(g) * 0.18, 0);
     const prev = unique.get(key);
-    if (prev) prev.weight += 0.75;
-    else unique.set(key, { ...item, reason, weight });
+    if (prev) {
+      prev.weight += 0.75;
+      if (!prev.country && item.country) prev.country = item.country;
+      if (item.from && !prev.from) {
+        prev.from = item.from;
+        prev.reason = reason;
+      }
+    } else unique.set(key, { ...item, reason, weight });
   }
   return [...unique.values()].sort((a, b) => b.weight - a.weight);
+}
+
+type Ranked = ReturnType<typeof recommend>[number];
+export type RegionFilter = "taste" | "china" | "jk" | "other";
+
+// Mix after the movie/TV filter so that the same balance applies to each tab.
+export function mixPicks(ranked: Ranked[], region: RegionFilter, type: string) {
+  const eligible = ranked.filter((r) => !type || r.mediaType === type);
+  if (region !== "taste") return eligible.filter((r) => regionGroup(r.country) === region);
+  const domestic = eligible.filter((r) => regionGroup(r.country) === "china");
+  const nearby = eligible.filter((r) => regionGroup(r.country) === "jk");
+  const mixed: Ranked[] = [];
+  let foreign = 0;
+  while (domestic.length || nearby.length) {
+    const slot = mixed.length % 12;
+    const group = nearby.length && (!domestic.length || slot === 4 || slot === 10) ? nearby : domestic;
+    // Vary both subject region and format when there are enough matches.
+    const preferMovie = mixed.length % 3 === 2;
+    let index = group.findIndex((r) => (r.mediaType === "movie") === preferMovie);
+    if (group === nearby) {
+      const country = foreign++ % 2 === 0 ? "KR" : "JP";
+      const same = group.findIndex((r) => r.country === country && (r.mediaType === "movie") === preferMovie);
+      const any = group.findIndex((r) => r.country === country);
+      index = same >= 0 ? same : any >= 0 ? any : index;
+    }
+    mixed.push(group.splice(Math.max(index, 0), 1)[0]);
+  }
+  return mixed;
 }
