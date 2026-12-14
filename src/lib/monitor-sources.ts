@@ -3,18 +3,24 @@ import { request } from "node:https";
 import { lookup } from "node:dns/promises";
 import ipaddr from "ipaddr.js";
 import { z } from "zod";
+import { eq, and } from "drizzle-orm";
+import { SourceError, titles } from "./source-results";
 import { db } from "@/db";
 import { siteConfig } from "@/db/schema";
 import { configValues } from "./activity";
 
 const key = "private_source_config";
-export const configInput = z.object({
-  mteam: z.string().trim().max(1024),
-  url: z.string().trim().max(500),
-  token: z.string().trim().max(4096),
-  clearM: z.boolean(),
-  clearP: z.boolean(),
-});
+const common = { clear: z.boolean().optional() };
+export const configInput = z.discriminatedUnion("name", [
+  z.object({ name: z.literal("mteam"), mteam: z.string().trim().max(1024), ...common }),
+  z.object({
+    name: z.literal("pansou"),
+    url: z.string().trim().max(500),
+    token: z.string().trim().max(4096),
+    clearToken: z.boolean().optional(),
+    ...common,
+  }),
+]);
 type Secrets = { mteam: string; url: string; token: string };
 function encryptionKey() {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
@@ -29,8 +35,7 @@ function encrypt(data: Secrets) {
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64");
 }
-async function saved(): Promise<Secrets> {
-  const raw = (await configValues([key]))[key];
+function decode(raw: string | null): Secrets {
   if (!raw) return { mteam: "", url: "", token: "" };
   const b = Buffer.from(raw, "base64");
   const d = createDecipheriv("aes-256-gcm", encryptionKey(), b.subarray(0, 12));
@@ -52,31 +57,67 @@ export function panEndpoint(value: string) {
   url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/api(?:\/search)?$/, "") + "/api/search";
   return url;
 }
-export async function saveSources(input: z.infer<typeof configInput>) {
-  const old = await saved().catch(() => null);
-  if (!old && !(input.clearM && input.clearP)) return "原密钥无法解密，请先同时清除两项再重新配置";
-  const url = input.clearP ? "" : input.url;
-  if (url) {
-    try {
-      panEndpoint(url);
-    } catch {
-      return "请填写不含账号和参数的公网 HTTPS 域名";
+type Draft = z.infer<typeof configInput>;
+export async function prepareSource(input: Draft, persist: boolean) {
+  const previous = (await configValues([key]))[key] ?? null;
+  let old: Secrets;
+  try {
+    old = decode(previous);
+  } catch {
+    throw new SourceError("现有配置无法解密，请检查 AUTH_SECRET，原数据已保留");
+  }
+  const next = { ...old };
+  if (input.name === "mteam") {
+    if (persist && process.env.MTEAM_API_KEY) throw new SourceError("M-Team 使用环境变量，请在部署设置修改");
+    next.mteam = input.clear ? "" : input.mteam || old.mteam;
+    if (!input.clear && !next.mteam && !process.env.MTEAM_API_KEY) throw new SourceError("请填写 M-Team API Key");
+  } else {
+    if (persist && process.env.PANSOU_URL) throw new SourceError("PanSou 使用环境变量，请在部署设置修改");
+    if (input.clear) {
+      next.url = "";
+      next.token = "";
+    } else if (!process.env.PANSOU_URL) {
+      let endpoint;
+      try {
+        endpoint = panEndpoint(input.url);
+      } catch {
+        throw new SourceError("请填写不含查询参数的公网 HTTPS 地址");
+      }
+      const unchanged = !!old.url && panEndpoint(old.url).href === endpoint.href;
+      if (old.token && !unchanged && !input.token && !input.clearToken)
+        throw new SourceError("更换服务时请重新输入令牌，或勾选不使用令牌");
+      next.url = input.url;
+      next.token = input.clearToken
+        ? ""
+        : input.token.replace(/^Bearer\s+/i, "").trim() || (unchanged ? old.token : "");
     }
   }
-  const next = {
-    mteam: input.clearM ? "" : input.mteam || old?.mteam || "",
-    url,
-    token: url ? input.token || (old?.url === url ? old.token : "") : "",
-  };
-  const value = encrypt(next);
-  await db
-    .insert(siteConfig)
-    .values({ key, value })
-    .onConflictDoUpdate({ target: siteConfig.key, set: { value } });
-  return null;
+  if (persist) {
+    const value = encrypt(next);
+    const result = previous
+      ? await db
+          .update(siteConfig)
+          .set({ value })
+          .where(and(eq(siteConfig.key, key), eq(siteConfig.value, previous)))
+          .returning({ key: siteConfig.key })
+      : await db
+          .insert(siteConfig)
+          .values({ key, value })
+          .onConflictDoNothing()
+          .returning({ key: siteConfig.key });
+    if (!result.length) throw new SourceError("其他页面刚更新过配置，请刷新后再保存");
+  }
+  return effective(next);
 }
 export async function getSources() {
-  const settings = await saved().catch(() => null);
+  const value = (await configValues([key]))[key];
+  try {
+    return effective(decode(value));
+  } catch {
+    return effective(null);
+  }
+}
+function effective(settings: Secrets | null) {
   const envUrl = process.env.PANSOU_URL?.trim();
   return {
     mteam: process.env.MTEAM_API_KEY?.trim() || settings?.mteam || "",
@@ -100,12 +141,13 @@ export async function sourceStatus() {
 // Resolve once and pin the public address for the TLS connection. Never
 // forward credentials through a redirect or include error bodies in logs.
 async function post(url: URL, headers: Record<string, string>, body: object): Promise<unknown> {
-  const signal = AbortSignal.timeout(8500);
+  const signal = AbortSignal.timeout(16000);
   const records = await Promise.race([
     lookup(url.hostname, { all: true, family: 4 }),
     new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error()), { once: true })),
   ]);
-  if (!records.length || records.some((r) => ipaddr.process(r.address).range() !== "unicast")) throw new Error();
+  if (!records.length || records.some((r) => ipaddr.process(r.address).range() !== "unicast"))
+    throw new SourceError("服务地址未解析到公网 IPv4，请检查服务器 DNS");
   return new Promise((resolve, reject) => {
     const req = request(
       url,
@@ -115,28 +157,45 @@ async function post(url: URL, headers: Record<string, string>, body: object): Pr
         family: 4,
         signal,
         lookup: (_host, _options, callback) => callback(null, records[0].address, 4),
-        headers: { "Content-Type": "application/json", Accept: "application/json", ...headers },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "User-Agent": "WatchList/1.0",
+          "Accept-Encoding": "identity",
+          ...headers,
+        },
       },
       (res) => {
         if (res.statusCode !== 200) {
           res.destroy();
-          reject(new Error("服务返回 " + res.statusCode));
+          const status = res.statusCode ?? 0;
+          const note =
+            status >= 300 && status < 400
+              ? "接口发生跳转，已停止转发凭据"
+              : [401, 403].includes(status)
+                ? "服务拒绝认证，请核对密钥和权限"
+                : status === 404
+                  ? "未找到搜索接口"
+                  : status === 429
+                    ? "请求频繁，请稍后重试"
+                    : "服务暂不可用";
+          reject(new SourceError("HTTP " + status + " · " + note));
           return;
         }
         const chunks: Buffer[] = [];
         let bytes = 0;
         res.on("error", reject);
         res.on("data", (chunk: Buffer) => {
-          if ((bytes += chunk.length) > 4000000) {
+          if ((bytes += chunk.length) > 8000000) {
             res.destroy();
-            reject(new Error());
+            reject(new SourceError("服务响应过大，请缩小搜索范围"));
           } else chunks.push(chunk);
         });
         res.on("end", () => {
           try {
             resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
           } catch {
-            reject(new Error());
+            reject(new SourceError("返回内容不是 JSON，请确认使用 API 地址而非前端页面"));
           }
         });
       },
@@ -145,34 +204,6 @@ async function post(url: URL, headers: Record<string, string>, body: object): Pr
     req.end(JSON.stringify(body));
   });
 }
-const mt = z.object({
-  code: z.union([z.string(), z.number()]),
-  data: z.object({
-    data: z.array(
-      z.object({
-        name: z.string(),
-        smallDescr: z.string().nullish(),
-      }),
-    ),
-  }),
-});
-const pan = z.object({
-  merged_by_type: z.record(z.string(), z.array(z.object({ note: z.string().nullish() }))).nullish(),
-  total: z.number().optional(),
-});
-export function titles(source: "mteam" | "pansou", value: unknown) {
-  if (source === "mteam") {
-    const response = mt.parse(value);
-    if (String(response.code) !== "0") throw new Error();
-    return response.data.data.map((i) => i.name + " " + (i.smallDescr || ""));
-  }
-  const data = pan.parse(value);
-  if (!data.merged_by_type && data.total !== 0) throw new Error();
-  return Object.values(data.merged_by_type || {})
-    .flat()
-    .map((i) => i.note || "")
-    .filter(Boolean);
-}
 export async function searchSource(source: "mteam" | "pansou", config: Secrets, title: string) {
   if (source === "mteam") {
     if (!config.mteam) return null;
@@ -180,7 +211,7 @@ export async function searchSource(source: "mteam" | "pansou", config: Secrets, 
       source,
       await post(
         new URL("https://api.m-team.cc/api/torrent/search"),
-        { "x-api-key": config.mteam },
+        { "x-api-key": config.mteam, Origin: "https://kp.m-team.cc" },
         { mode: "normal", keyword: title, pageNumber: 1, pageSize: 30, categories: [] },
       ),
     );
@@ -188,10 +219,14 @@ export async function searchSource(source: "mteam" | "pansou", config: Secrets, 
   if (!config.url) return null;
   return titles(
     source,
-    await post(panEndpoint(config.url), config.token ? { Authorization: "Bearer " + config.token } : {}, {
-      kw: title,
-      res: "merge",
-      src: "all",
-    }),
+    await post(
+      panEndpoint(config.url),
+      config.token ? { Authorization: "Bearer " + config.token.replace(/^Bearer\s+/i, "").trim() } : {},
+      {
+        kw: title,
+        res: "merge",
+        src: "all",
+      },
+    ),
   );
 }

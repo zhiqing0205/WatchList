@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { SourceSettings } from "./source-settings";
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -262,10 +262,10 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      <SourceSettings />
       <Card>
         <CardHeader>
           <CardTitle className="text-base">豆瓣配置</CardTitle>
-          <Link href="/admin/monitor#sources" className="text-sm text-primary">配置 M-Team 与 PanSou 追剧监控 ↗</Link>
           {config.cron_configured === "false" && <p className="text-xs text-amber-400">请在部署设置中配置 CRON_SECRET，未配置时定时任务不会运行。</p>}
         </CardHeader>
         <CardContent className="space-y-4">

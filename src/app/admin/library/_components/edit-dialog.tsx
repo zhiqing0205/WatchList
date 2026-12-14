@@ -38,9 +38,9 @@ export function EditDialog({ row, tags, close }: {
   };
   return (
     <Dialog open onOpenChange={open => { if (!open) dismiss(); }}>
-      <DialogContent className="admin-theme flex max-h-[92dvh] flex-col gap-0 overflow-hidden rounded-2xl bg-card p-0 sm:max-w-[640px]"
+      <DialogContent className="admin-theme flex h-[min(92dvh,850px)] max-h-[calc(100dvh-1rem)] flex-col gap-0 overflow-hidden rounded-2xl bg-card p-0 sm:max-w-[640px]"
         onOpenAutoFocus={event => event.preventDefault()}>
-        <DialogHeader className="flex-row items-center gap-4 border-b px-5 py-4 pr-12 text-left sm:px-6">
+        <DialogHeader className="shrink-0 flex-row items-center gap-4 border-b px-5 py-4 pr-12 text-left sm:px-6">
           <Image src={getImageUrl(row.posterPath, "w92")} alt="" className="shrink-0 rounded-md object-cover" width={40} height={60} />
           <div className="min-w-0 flex-1 space-y-1.5">
             <DialogTitle className="truncate text-lg">编辑《{row.title}》</DialogTitle>
@@ -52,7 +52,7 @@ export function EditDialog({ row, tags, close }: {
             </DialogDescription>
           </div>
         </DialogHeader>
-        {confirm && <div role="alert" className="flex flex-wrap items-center gap-2 border-b bg-secondary px-5 py-3 text-sm">
+        {confirm && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-secondary px-5 py-3 text-sm">
           <p className="mr-auto">放弃未保存的更改？</p>
           <Button size="sm" variant="outline" onClick={() => setConfirm(false)}>继续编辑</Button>
           <Button size="sm" variant="destructive" onClick={close}>放弃更改</Button>

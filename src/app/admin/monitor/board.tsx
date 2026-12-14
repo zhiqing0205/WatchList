@@ -4,147 +4,16 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
-import { BellRing, Loader2, RefreshCw, Settings2, Square } from "lucide-react";
+import { BellRing, RefreshCw, Settings2, Square } from "lucide-react";
 import { getImageUrl } from "@/lib/tmdb";
 import { STATUS_LABELS } from "@/lib/status";
 import type { MonitorRow } from "@/lib/monitor";
 import type { sourceStatus } from "@/lib/monitor-sources";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { updateSources, testSource, updateMonitor } from "../_actions/monitor";
+import { updateMonitor } from "../_actions/monitor";
 
 type Sources = Awaited<ReturnType<typeof sourceStatus>>;
-function SourcesPanel({ initial, onSave }: { initial: Sources; onSave: (config: Sources) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [url, setUrl] = useState(initial.url);
-  const [key, setKey] = useState("");
-  const [token, setToken] = useState("");
-  const [clearM, setClearM] = useState(false);
-  const [clearP, setClearP] = useState(false);
-  const [message, setMessage] = useState("");
-  async function act(test?: "mteam" | "pansou") {
-    setBusy(true);
-    setMessage("");
-    try {
-      if (test) {
-        const result = await testSource(test);
-        setMessage((test === "mteam" ? "M-Team" : "PanSou") + " · " + result);
-        return;
-      }
-      const result = await updateSources({ mteam: key, url, token, clearM, clearP });
-      if (!result.config) {
-        setMessage(result.error);
-        return;
-      }
-      onSave(result.config);
-      setUrl(result.config.url);
-      setKey("");
-      setToken("");
-      setClearM(false);
-      setClearP(false);
-      setMessage("已保存。可以分别测试连接。");
-    } catch {
-      setMessage("操作失败，请检查配置或稍后重试");
-    } finally {
-      setBusy(false);
-    }
-  }
-  const dirty = !!(key || token || url !== initial.url || clearM || clearP);
-  return (
-    <section id="sources" className="scroll-mt-4 space-y-4 rounded-2xl border bg-card p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <Settings2 size={18} />
-        监控来源
-      </h2>
-      <p className="text-xs leading-5 text-muted-foreground">
-        TMDB 提供播出信息。启用外部来源后，只向对应服务查询剧名，保留集数和全集线索。密钥加密保存，留空沿用。修改
-        PanSou 地址时需要重新输入令牌。
-      </p>
-      {initial.locked && <p className="text-sm text-amber-300">原密钥无法解密，请先清除两项后重新填写。</p>}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="space-y-3 rounded-xl border p-4">
-          <h3 className="flex items-center justify-between text-sm font-medium">
-            M-Team{" "}
-            <span className="text-xs text-muted-foreground">
-              {initial.envM ? "环境变量" : initial.mteam ? "密钥已保存" : "未配置"}
-            </span>
-          </h3>
-          <Input
-            type="password"
-            aria-label="M-Team API Key"
-            autoComplete="new-password"
-            value={key}
-            disabled={busy || initial.envM || clearM}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder={initial.mteam ? "已保存，留空保留" : "M-Team API Key"}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            {!initial.envM && (initial.mteam || initial.locked) && (
-              <label>
-                <input type="checkbox" checked={clearM} onChange={(e) => setClearM(e.target.checked)} /> 清除密钥
-              </label>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!initial.mteam || dirty || busy}
-              onClick={() => act("mteam")}
-            >
-              测试 M-Team
-            </Button>
-          </div>
-        </div>
-        <div className="space-y-3 rounded-xl border p-4">
-          <h3 className="flex items-center justify-between text-sm font-medium">
-            PanSou{" "}
-            <span className="text-xs text-muted-foreground">
-              {initial.envP ? "环境变量" : initial.url ? "地址已保存" : "未配置"}
-            </span>
-          </h3>
-          <Input
-            aria-label="PanSou 地址"
-            value={url}
-            disabled={busy || initial.envP || clearP}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://pan.example.com"
-          />
-          <Input
-            type="password"
-            aria-label="PanSou Token"
-            value={token}
-            autoComplete="new-password"
-            disabled={busy || initial.envP || clearP}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder={initial.token ? "令牌已保存，留空保留" : "Bearer Token（服务未开启认证可留空）"}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            {!initial.envP && (initial.url || initial.locked) && (
-              <label>
-                <input type="checkbox" checked={clearP} onChange={(e) => setClearP(e.target.checked)} /> 清除配置
-              </label>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!initial.url || busy || dirty}
-              onClick={() => act("pansou")}
-            >
-              测试 PanSou
-            </Button>
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" onClick={() => act()} disabled={busy || !dirty}>
-          {busy && <Loader2 className="animate-spin" />}保存来源配置
-        </Button>
-        <span role="status" className="text-sm">
-          {message}
-        </span>
-      </div>
-    </section>
-  );
-}
 function matches(r: MonitorRow, tab: string) {
   if (tab === "全部剧集") return true;
   if (!r.enabled) return false;
@@ -155,7 +24,7 @@ function matches(r: MonitorRow, tab: string) {
 }
 export function MonitorBoard({ initial, sources }: { initial: MonitorRow[]; sources: Sources }) {
   const [rows, setRows] = useState(initial);
-  const [config, setConfig] = useState(sources);
+  const config = sources;
   const [tab, setTab] = useState("监控中");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
@@ -199,10 +68,10 @@ export function MonitorBoard({ initial, sources }: { initial: MonitorRow[]; sour
         <h1 className="text-2xl font-semibold">追剧监控</h1>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <a href="#sources">
+            <Link href="/admin/settings#sources">
               <Settings2 />
               来源设置
-            </a>
+            </Link>
           </Button>
           {busy ? (
             <Button
@@ -234,8 +103,8 @@ export function MonitorBoard({ initial, sources }: { initial: MonitorRow[]; sour
         </p>
         <div className="mt-3 flex flex-wrap gap-3 text-xs">
           <span className="text-primary">TMDB · 播出信息</span>
-          <a href="#sources">M-Team · {config.mteam ? "已配置" : "待配置"}</a>
-          <a href="#sources">PanSou · {config.url ? "已配置" : "待配置"}</a>
+          <Link href="/admin/settings#sources">M-Team · {config.mteam ? "已配置" : "待配置"}</Link>
+          <Link href="/admin/settings#sources">PanSou · {config.url ? "已配置" : "待配置"}</Link>
         </div>
       </section>
       <div className="flex flex-wrap gap-1.5">
@@ -352,7 +221,7 @@ export function MonitorBoard({ initial, sources }: { initial: MonitorRow[]; sour
           );
         })}
       </div>
-      <SourcesPanel initial={sources} onSave={setConfig} />
+
     </div>
   );
 }

@@ -195,7 +195,8 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
     <form onSubmit={submit} onChange={event => {
       if (!(event.target instanceof HTMLElement) || !["豆瓣关键词", "评分归属"].includes(event.target.getAttribute("aria-label") ?? "")) dirty();
     }} className="flex min-h-0 flex-1 flex-col">
-      <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 text-sm sm:px-6">
+      <div data-scroll-body className={onCancel ? "min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y" : ""}>
+      <fieldset disabled={saving} className="min-w-0 space-y-5 px-5 py-5 text-sm sm:px-6">
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-2"><span>观看状态</span>
             <select className={selectClass} value={status} onChange={event => updateStatus(event.target.value as StatusValue)}>
@@ -315,6 +316,7 @@ export function MediaFields({ item, tags, onSaved, onCancel, onBusy, onDirty }: 
           </div>
         </div>
       </fieldset>
+      </div>
       <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-card px-5 py-4 sm:px-6">
         {onCancel && <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>取消</Button>}
         <Button type="submit" disabled={saving || !!looking}>
